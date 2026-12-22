@@ -120,6 +120,8 @@ const isGreen = (c) => { if (c.isColor) c = c.getHex(); const r = (c >> 16) & 25
 
 export function boxesGeometry(boxes) {
   const E = emitter();
+  // vfx.js clumpGeometry (its KO / impact debris: seven half-cubes with their shared faces skipped) → one broken shard
+  if (boxes.length === 7 && boxes.every((b) => b.skip && b.s[0] === 0.5 && b.c.isColor)) boxes = [{ s: [1, 1, 1], p: [0, 0, 0], c: 0xe6e6e6, build(e) { e.m = MAT.plain; e.blob(0, 0, 0, 0.55, 0.26, 0.42, { q: 1.5, rough: 0.45, nu: 7, nv: 4 }); } }];
   boxes.forEach((bx, n) => {
     if (bx.c?.c !== undefined) bx = { ...bx, ...bx.c };                       // { c, m, form, build } passed in a colour slot
     const [w, h, d] = bx.s, [lo, md, hi] = [...bx.s].sort((a, b) => a - b), green = isGreen(bx.c), ax = hi === w ? 0 : hi === h ? 1 : 2;

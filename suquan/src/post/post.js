@@ -8,7 +8,7 @@ import { createPost as base } from 'engine/post/post.js';
 export * from 'engine/post/post.js';
 
 const NATURAL = { levels: 255, dither: 1, ca: 0, rowNoise: 0, streak: 0, grain: 0.006, vignette: 0.16, bottom: 0.06, sharpen: 0.2,
-  tmContrast: 2.0, tmMidOut: 0.15, sat: 1.12, lift: 0.004, shadowTint: [0.9, 0.98, 1.12], highTint: [1.06, 1.0, 0.9],
+  tmContrast: 2.0, tmMidOut: 0.15, sat: 1.06, lift: 0.004, shadowTint: [0.9, 0.98, 1.12], highTint: [1.06, 1.0, 0.9],
   nearBlur: 5, farBlur: 0.25, bloom: 0.45, rays: 0.55 };
 const KEEP = ['levels', 'dither', 'ca', 'rowNoise', 'streak', 'grain', 'tmContrast', 'tmMidOut', 'sat', 'nearBlur', 'farBlur', 'bottom', 'vignette', 'shadowTint', 'highTint'];
 

@@ -415,7 +415,7 @@ export function createCrowdView(scene, game) {
   // dyes: each army's coat colour, an officer's cape
   const dye = (hex, k) => new THREE.Color(hex).multiplyScalar(k), fDye = dye(fp.grunt.cloth, 1.7), aDye = dye(ap.cloth, 1.7), fCap = dye(fp.officer.cape[1], 1.4), aCap = dye(palette(ally).officer.cape[1], 1.4), looks = new Map();
   const lookDye = (look) => { if (look?.cape == null) return fCap; let c = looks.get(look); if (!c) looks.set(look, (c = dye(look.cape, 1.6))); return c; };
-  // LOD by distance from the camera: ≈ 7k tris inside MID_LOD m, 1.8k to FAR_LOD, then ≈ 450
+  // LOD by distance from the camera: ≈ 10k tris inside MID_LOD m, 2.6k to FAR_LOD, then ≈ 600
   const MID_LOD = 9, FAR_LOD = 26;
   let farNow = false, midNow = false;
   const uTime = { value: 0 };

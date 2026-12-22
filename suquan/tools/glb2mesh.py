@@ -237,8 +237,11 @@ def decimate(meshopt, P, N, UV, W, I, tris, lock=None):
     chart = connected_components(G, directed=False)[1]
     fn = np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
     c = key[out].mean(1); cn = np.cross(key[out[:, 1]] - key[out[:, 0]], key[out[:, 2]] - key[out[:, 0]]); cn /= np.maximum(np.linalg.norm(cn, axis=1, keepdims=True), 1e-12)
-    _, near = cKDTree(P[t].mean(1)).query(c, k=8)                                   # source triangle: close and facing the same way
-    pick = near[np.arange(len(c)), np.argmax(np.einsum('ijk,ik->ij', fn[near], cn) - 0.05 * np.arange(8), axis=1)]
+    _, near = cKDTree(P[t].mean(1)).query(c, k=16)                                   # source triangle: close and facing the same way
+    # nearest by distance in triangle sizes, among those facing the same way (a cape lies a finger from the armour behind it)
+    size = np.sqrt(np.linalg.norm(np.cross(key[out[:, 1]] - key[out[:, 0]], key[out[:, 2]] - key[out[:, 0]]), axis=1)) + 1e-4
+    far = np.linalg.norm(P[t].mean(1)[near] - c[:, None], axis=2) / size[:, None]; far += np.abs(np.einsum('ijk,ik->ij', P[t].mean(1)[near] - c[:, None], cn)) / size[:, None] * 3
+    pick = near[np.arange(len(c)), np.argmin(far + 4 * (1 - np.einsum('ijk,ik->ij', fn[near], cn)), axis=1)]
     ch = chart[t[pick, 0]]
     src = np.full(out.shape, -1)
     order = np.argsort(chart, kind='stable'); lo = np.searchsorted(chart[order], np.arange(chart.max() + 2))

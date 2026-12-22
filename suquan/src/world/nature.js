@@ -118,6 +118,9 @@ export function patchNatural(mat) {
           vec2 dh = vec2(nHgt(nM, vNuv + uX, vNp + pX, gN), nHgt(nM, vNuv + uY, vNp + pY, gN)) - h0;
           normal = nBump(-vViewPosition, normal, dh * (1.0 - smoothstep(20.0, 45.0, vViewPosition.z)));
         }`)
+      // leaves, earth and stone are dull: the default 4 % sheen is as bright as a dark leaf and frosts it under the moon
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        { float nS = ${FOLIAGE} ? 0.15 : nM == ${MAT.cliff} || nM == ${MAT.earth} || nM == ${MAT.thatch} ? 0.3 : 1.0; material.specularColor *= nS; material.specularColorBlended *= nS; }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if ${FOLIAGE} totalEmissiveRadiance += diffuseColor.rgb * vec3(0.09, 0.09, 0.05);   // light through the leaves`);
   };

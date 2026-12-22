@@ -129,7 +129,7 @@ smooth (`hero/model.js`, `hero/secondary.js`). Loaded on demand under the loadin
 `node suquan/tools/faces.mjs` → `<id>.face.jpg`. Check bodies: `/suquan/tools/viewer.html?ids=a,b&zoom=2`.
 
 **Soldiers.** Four 20 k GLBs (head-wrap, conical hat, helmet, officer) → `glb2mesh.py --crowd --tex 1024 --tris
-7000,1800,450` (officer 9000,2400,600) → `suquan/src/crowd/skin/`. `crowd/view.js` keeps the engine's poses and draws
+10000,2600,600` (officer 20000,6000,1200) → `suquan/src/crowd/skin/`. `crowd/view.js` keeps the engine's poses and draws
 each body set as one instanced draw per LOD, bones in a float texture. Pure-magenta cloth in the texture is dyed with the
 army's colour. `bakeFigure` gives the reserve ranks and the fallen.
 

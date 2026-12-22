@@ -59,8 +59,8 @@ export function karst(k, x, z, { h = 30, r = 7, lean = 0 } = {}) {
   // the tower itself: one eroded sheet through the tiers (fluted by noise, overhanging ledges, dark rain streaks)
   const lastR = ring.at(-1); ring.push([lastR[0], h, lastR[2], lastR[3] * 0.72], [lastR[0], h + 0.7, lastR[2], 0.01]);
   props.push({ s: [1, 1, 1], p: [x0, gy, z0], ...form(0x9c978c, (E) => {
-    const o = x0 * 0.37 + z0 * 0.11, nv = tiers * 4 + 6;
-    E.sheet(30, nv, (uu, v) => {
+    const o = x0 * 0.37 + z0 * 0.11, nv = tiers * 3 + 4;
+    E.sheet(20, nv, (uu, v) => {
       const f = v * (ring.length - 1), i = Math.min(ring.length - 2, Math.floor(f)), t = f - i, a = uu * TAU, [ax, ay, az, ar] = ring[i], [bx, by, bz, br] = ring[i + 1], y = ay + (by - ay) * t;
       const c = Math.cos(a), q = -Math.sin(a), flute = noise3(c * 2.4 + o, y * 0.07, q * 2.4 + 9, 21) - 0.5, crag = noise3(c * 5 + o, y * 0.33, q * 5 + 5, 22) - 0.5, shelf = noise3(c * 1.5 + o, y * 0.45, q * 1.5, 23) - 0.5;
       const end = Math.min(1, (h + 0.7 - y) / 2), rr = (ar + (br - ar) * sm(0, 1, t)) * (1 + (0.55 * flute + 0.26 * crag + 0.24 * shelf) * end);
@@ -87,10 +87,10 @@ export function karstRange(k, list) {
 // ---------------------------------------------------------------- bamboo, reeds
 function culm(k, x, y, z, h, tx, tz) {
   const { r: R, props } = k, col = R.chance(0.25) ? 0x8a9a3a : 0x5a7e34;
-  const seg = 0.42, n = Math.ceil(h / seg), rings = 3;                       // one bent, jointed cane: a swollen node every 0.42 m
+  const seg = 0.42, n = Math.ceil(h / seg), rings = 2;                       // one bent, jointed cane: a swollen node every 0.42 m
   props.push({ s: [0.1, h, 0.1], p: [x, y, z], ...form(shade(col, R.range(0.8, 1.15)), (E) => {
     const N = Math.min(n, 22), sg = h / N;
-    E.sheet(6, N * rings, (uu, v, i, j) => { const yy = v * h, u = v * v, a = uu * TAU, node = j % rings === 0, rr = (0.062 - 0.03 * v) * (node ? 1.22 : 1); return [tx * h * u + Math.cos(a) * rr, yy, tz * h * u - Math.sin(a) * rr, 0, 0, node ? 0.62 : 0.8 + 0.3 * v]; });
+    E.sheet(5, N * rings, (uu, v, i, j) => { const yy = v * h, u = v * v, a = uu * TAU, node = j % rings === 0, rr = (0.062 - 0.03 * v) * (node ? 1.22 : 1); return [tx * h * u + Math.cos(a) * rr, yy, tz * h * u - Math.sin(a) * rr, 0, 0, node ? 0.62 : 0.8 + 0.3 * v]; });
   }) });
   // leafy top: feathery sprays
   const tx1 = x + tx * h, tz1 = z + tz * h, ty = y + h;

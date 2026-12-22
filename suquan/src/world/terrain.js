@@ -111,6 +111,7 @@ function splatMaterial() {
         // dirt: two rotated scales mixed by noise
         vec3 dA = texture2D(tNdirt, vGw / 3.6).rgb, dB = texture2D(tNdirt, rot / 9.7).rgb;
         vec3 dirt = mix(dA, dB, 0.25 + 0.4 * dwNoise(vGw / 5.3 + 2.0)) * mix(vec3(0.5, 0.52, 0.56), vec3(0.74, 0.7, 0.62), smoothstep(0.32, 0.68, mN));
+        dirt = mix(vec3(dot(dirt, L3)), dirt, 0.72);                              // less rust: the maps' own suns add the warmth
         // grass
         vec3 gA = texture2D(tNgrass, vGw / 2.9).rgb, gB = texture2D(tNgrass, rot / 7.9).rgb;
         float gH = dot(gA, L3) / 0.158, gN = dwNoise(vGw * 0.9) * 0.6 + dwNoise(vGw * 3.7) * 0.4;
@@ -129,6 +130,7 @@ function splatMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, st, present); nW = mix(nW, vec3(0.0, 0.0, 1.0), present);
         }
         diffuseColor.rgb *= tone;`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.3; material.specularColorBlended *= 0.3;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (vViewPosition.z < 40.0) {
           vec2 uX = dFdx(vGw), uY = dFdy(vGw); float h0 = gHgt(vGw);
