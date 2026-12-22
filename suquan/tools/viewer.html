@@ -3,12 +3,20 @@
 <head>
 <meta charset="utf-8">
 <title>Officer viewer</title>
-<!-- Dev tool: every officer (or ?ids=a,b; &hero = the fine battle-hero model, &zoom=2) on its own rig, front and back, idle and mid-attack, no battle — for checking
-     models (e.g. the Higgsfield voxel bodies) quickly. Serve the repo root and open /suquan/tools/viewer.html. -->
+<!-- Dev tool: every officer (or ?ids=a,b; &zoom=2) on its own rig, front and back, idle and mid-attack, no battle — for checking
+     models (e.g. the Higgsfield bodies) quickly. Serve the repo root and open /suquan/tools/viewer.html. -->
 <script type="importmap">
 { "imports": {
     "three": "../../vendor/three/three.module.js",
     "engine/": "../../src/",
+    "../../src/world/world.js": "../src/world/world.js",
+    "../../src/world/castle.js": "../src/world/castle.js",
+    "../../src/world/terrain.js": "../src/world/terrain.js",
+    "../../src/post/post.js": "../src/post/post.js",
+    "../../src/crowd/view.js": "../src/crowd/view.js",
+    "../../src/core/voxel.js": "../src/core/voxel.js",
+    "../../src/hero/model.js": "../src/hero/model.js",
+    "../../src/hero/secondary.js": "../src/hero/secondary.js",
     "../../src/chars/index.js": "../src/chars/index.js",
     "../../src/chars/npc/index.js": "../src/chars/npc/index.js",
     "../../src/crowd/armies.js": "../src/crowd/armies.js",
@@ -29,13 +37,13 @@ import { NPCS } from '../../src/chars/npc/index.js';
 import { createRig, sampleClip, POSE_SIZE, HERO_SCALE } from '../../src/hero/rig.js';
 import { loadMap } from '../../src/world/map.js';
 import { MAPS } from '../../src/world/maps/index.js';
-import { loadFine } from '../src/chars/voxbody.js';
+import { loadSkin } from '../src/chars/skin.js';
 
 loadMap(MAPS.hoalu);
 const q = new URLSearchParams(location.search);
 const ids = (q.get('ids') || CHAR_ORDER.join(',')).split(',');
 const clipB = q.get('clip') || 'n3', tB = +(q.get('t') || 0.45);
-if (q.has('hero')) await Promise.all(ids.map(loadFine));
+await Promise.all(ids.map(loadSkin));
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(1);
 document.body.appendChild(renderer.domElement);
@@ -44,7 +52,22 @@ scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x6a5a4a, 2.2));
 const sun = new THREE.DirectionalLight(0xfff2e0, 2.6); sun.position.set(2, 4, 5); scene.add(sun);
 const back = new THREE.DirectionalLight(0xc0d0ff, 1.2); back.position.set(-3, 3, -5); scene.add(back);
 const pose = new Float32Array(POSE_SIZE), gap = 1.6;
-ids.forEach((id, i) => {
+// ?face=<id>: a square head shot (tools/faces.mjs → src/chars/skin/<id>.face.jpg)
+window.shoot = (id) => {
+  for (const o of [...scene.children]) if (o.userData.rig) scene.remove(o);
+  const K = (CHARS[id] || NPCS[id]).kit, rig = createRig(K); const built = K.model(rig, { hero: true });
+  rig.root.userData.rig = true; scene.add(rig.root); sampleClip(K.clips.idle, 0.3, pose);
+  rig.apply(pose, new THREE.Vector3(), 0, 0); rig.root.scale.setScalar(K.scale || HERO_SCALE); rig.root.updateMatrixWorld(true);
+  rig.root.traverse((o) => { if (/weapon/.test(o.name)) o.visible = false; });
+  rig.joints.weapon.visible = false;
+  for (const s of 'LR') { rig.joints['upperArm' + s].quaternion.identity(); rig.joints['foreArm' + s].quaternion.identity(); }   // arms down: nothing before the face
+  rig.root.updateMatrixWorld(true);
+  const h = new THREE.Vector3().setFromMatrixPosition(rig.joints.head.matrixWorld), f = new THREE.Vector3(0, 0, 1).transformDirection(rig.joints.head.matrixWorld); f.y = 0; f.normalize();
+  const c = new THREE.PerspectiveCamera(+(q.get("fov") || 15), 1, 0.1, 20); h.y += 0.1;
+  c.position.copy(h).addScaledVector(f, 1.5).add(new THREE.Vector3(f.z, 0, -f.x).multiplyScalar(0.4)); c.position.y += 0.05; c.lookAt(h);
+  scene.background.set(0x24383a); renderer.render(scene, c);
+};
+if (!q.has('face')) ids.forEach((id, i) => {
   const ch = CHARS[id] || NPCS[id];
   if (!ch) return;
   const K = ch.kit;
@@ -60,7 +83,7 @@ const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
 const w = ids.length * 3 * gap;
 const zoom = +(q.get('zoom') || 1);
 cam.position.set(0, 1.3, (w * 1.75 + 2) / zoom); cam.lookAt(0, 0.95 + (zoom > 1 ? 0.5 : 0), 0);
-renderer.render(scene, cam);
+if (!q.has('face')) renderer.render(scene, cam);
 window.__done = true;
 </script>
 </body>

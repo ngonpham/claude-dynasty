@@ -25,38 +25,50 @@
 //   haystack(k, x, z, s)         a round rice-straw stack on its pole
 //   lotus(k, x, z, r)            lotus pads and buds on still water (sits at the water's surface height y)
 import { shade } from '../../../src/core/voxel.js';
+import { noise3 } from '../core/voxel.js';
+import { MAT } from './nature.js';
 
 const TAU = Math.PI * 2;
+/** A free-form piece for any box list: build(E) draws in the box's own frame (core/voxel.js), s / p / r only place it. */
+const form = (c, build, m = MAT.plain) => ({ c, build, m });
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Lathe round y: profile [[radius, y, colour?], …], seg sides. */
+const lathe = (E, prof, seg = 20, k = () => 1) => E.sheet(seg, prof.length - 1, (u, v, i, j) => { const a = u * TAU, [r, y] = prof[j]; return [Math.cos(a) * r, y, -Math.sin(a) * r, a * r, y, k(j)]; });
+
+
 
 // ---------------------------------------------------------------- rock
 /** Limestone tower: stacked, slightly offset tiers that bulge and pinch (sheer karst walls), pale grey-white rock with
  *  dark vertical streaks, moss on the ledges, a shaggy green crown. */
 export function karst(k, x, z, { h = 30, r = 7, lean = 0 } = {}) {
   const { r: R, props } = k, gy = k.topAt(x, z) - 1;
-  const tiers = Math.max(4, Math.round(h / 3.2)), th = h / tiers;
+  const tiers = Math.max(4, Math.round(h / 3.2)), th = h / tiers, ring = [], x0 = x, z0 = z;
   let cx = x, cz = z;
   for (let i = 0; i < tiers; i++) {
     const u = i / tiers, rad = r * (1 - 0.55 * u ** 1.4) * R.range(0.85, 1.12) * (u > 0.15 && u < 0.5 ? R.range(0.9, 1.05) : 1);
     cx += lean * th * 0.2 + R.range(-0.4, 0.4); cz += R.range(-0.4, 0.4);
-    const y = gy + i * th, yaw = R.range(0, TAU);
-    // two crossed slabs per tier: an irregular octagon-ish mass
-    for (let q = 0; q < 2; q++) {
-      const w = rad * 2 * R.range(0.8, 1), d = rad * 2 * R.range(0.7, 0.95);
-      props.push({ s: [w, th + 0.4, d], p: [cx, y + th / 2, cz], r: [R.range(-0.04, 0.04), yaw + q * 0.78, R.range(-0.04, 0.04)], c: shade(0x9c978c, R.range(0.78, 1.08)) });
-    }
-    // rain streaks: thin dark slabs proud of the face
-    for (let s = 0, N = R.int(1, 3); s < N; s++) {
-      const a = R.range(0, TAU), rr = rad * 0.92;
-      props.push({ s: [R.range(0.5, 1.4), th + 0.5, 0.3], p: [cx + Math.sin(a) * rr, y + th / 2, cz + Math.cos(a) * rr], r: [0, a, 0], c: shade(0x4e4c46, R.range(0.8, 1.1)) });
-    }
+    const y = gy + i * th;
+    ring.push([cx - x0, y - gy, cz - z0, rad]);
     // a mossy ledge with a shrub or two
     if (i > 0 && R.chance(0.55)) {
-      const a = R.range(0, TAU), rr = rad * 0.85;
-      props.push({ s: [R.range(1.5, 3.2), 0.5, R.range(1.2, 2)], p: [cx + Math.sin(a) * rr, y + 0.2, cz + Math.cos(a) * rr], r: [0, a, 0], c: shade(0x4a6a2c, R.range(0.8, 1.1)) });
+      const a = R.range(0, TAU), rr = rad * 0.95;
+      props.push({ s: [R.range(1.5, 3.2), 0.9, R.range(1.2, 2)], p: [cx + Math.sin(a) * rr, y + 0.2, cz + Math.cos(a) * rr], r: [0, a, 0], c: shade(0x4a6a2c, R.range(0.8, 1.1)) });
       if (R.chance(0.6)) props.push({ s: [1.2, 1.1, 1.2], p: [cx + Math.sin(a) * (rr + 0.4), y + 0.9, cz + Math.cos(a) * (rr + 0.4)], r: [0, R.range(0, 3), 0], c: shade(0x3a5a24, R.range(0.8, 1.15)) });
     }
   }
-  // crown: a heap of dark green shrub blocks
+  // the tower itself: one eroded sheet through the tiers (fluted by noise, overhanging ledges, dark rain streaks)
+  const lastR = ring.at(-1); ring.push([lastR[0], h, lastR[2], lastR[3] * 0.72], [lastR[0], h + 0.7, lastR[2], 0.01]);
+  props.push({ s: [1, 1, 1], p: [x0, gy, z0], ...form(0x9c978c, (E) => {
+    const o = x0 * 0.37 + z0 * 0.11, nv = tiers * 4 + 6;
+    E.sheet(30, nv, (uu, v) => {
+      const f = v * (ring.length - 1), i = Math.min(ring.length - 2, Math.floor(f)), t = f - i, a = uu * TAU, [ax, ay, az, ar] = ring[i], [bx, by, bz, br] = ring[i + 1], y = ay + (by - ay) * t;
+      const c = Math.cos(a), q = -Math.sin(a), flute = noise3(c * 2.4 + o, y * 0.07, q * 2.4 + 9, 21) - 0.5, crag = noise3(c * 5 + o, y * 0.33, q * 5 + 5, 22) - 0.5, shelf = noise3(c * 1.5 + o, y * 0.45, q * 1.5, 23) - 0.5;
+      const end = Math.min(1, (h + 0.7 - y) / 2), rr = (ar + (br - ar) * sm(0, 1, t)) * (1 + (0.55 * flute + 0.26 * crag + 0.24 * shelf) * end);
+      const streak = sm(0.56, 0.74, noise3(c * 6 + o, y * 0.05, q * 6 + 2, 24));
+      return [ax + (bx - ax) * t + c * rr, y, az + (bz - az) * t + q * rr, 0, 0, (0.95 + 0.35 * crag) * (1 - 0.45 * streak)];
+    });
+  }, MAT.cliff) });
+  // crown: a heap of shrubs
   const top = gy + h, cr = r * 0.5;
   for (let q = 0, N = R.int(5, 9); q < N; q++) {
     const a = R.range(0, TAU), rr = R.range(0, cr), s = R.range(1.2, 2.6);
@@ -75,17 +87,16 @@ export function karstRange(k, list) {
 // ---------------------------------------------------------------- bamboo, reeds
 function culm(k, x, y, z, h, tx, tz) {
   const { r: R, props } = k, col = R.chance(0.25) ? 0x8a9a3a : 0x5a7e34;
-  const seg = 1.5, n = Math.ceil(h / seg);
-  for (let i = 0; i < n; i++) {
-    const u = (i + 0.5) / n, px = x + tx * h * u * u, pz = z + tz * h * u * u;
-    props.push({ s: [0.13, seg - 0.06, 0.13], p: [px, y + i * seg + seg / 2, pz], r: [tz * 1.2 * u, 0, -tx * 1.2 * u], c: shade(col, R.range(0.85, 1.1)) });
-    props.push({ s: [0.17, 0.07, 0.17], p: [px, y + (i + 1) * seg, pz], c: shade(0x4a5a26, 0.9) });     // node ring
-  }
+  const seg = 0.42, n = Math.ceil(h / seg), rings = 3;                       // one bent, jointed cane: a swollen node every 0.42 m
+  props.push({ s: [0.1, h, 0.1], p: [x, y, z], ...form(shade(col, R.range(0.8, 1.15)), (E) => {
+    const N = Math.min(n, 22), sg = h / N;
+    E.sheet(6, N * rings, (uu, v, i, j) => { const yy = v * h, u = v * v, a = uu * TAU, node = j % rings === 0, rr = (0.062 - 0.03 * v) * (node ? 1.22 : 1); return [tx * h * u + Math.cos(a) * rr, yy, tz * h * u - Math.sin(a) * rr, 0, 0, node ? 0.62 : 0.8 + 0.3 * v]; });
+  }) });
   // leafy top: feathery sprays
   const tx1 = x + tx * h, tz1 = z + tz * h, ty = y + h;
   for (let q = 0; q < 4; q++) {
-    const a = R.range(0, TAU), d = R.range(0.3, 1.3);
-    props.push({ s: [R.range(1, 1.8), 0.35, R.range(0.5, 0.9)], p: [tx1 + Math.sin(a) * d, ty - R.range(0, 1.6), tz1 + Math.cos(a) * d], r: [R.range(-0.3, 0.3), a, R.range(-0.4, 0.4)], c: shade(0x5e8a32, R.range(0.75, 1.1)) });
+    const a = R.range(0, TAU), d = R.range(0.1, 0.8);
+    props.push({ form: 'spray', n: 2, s: [R.range(1.3, 2), 0.35, R.range(0.5, 0.9)], p: [tx1 + Math.sin(a) * d, ty - q * h * 0.13 - R.range(0, 0.7), tz1 + Math.cos(a) * d], r: [R.range(-0.3, 0.3), a, R.range(-0.4, 0.4)], c: shade(0x5e8a32, R.range(0.75, 1.1)) });
   }
 }
 
@@ -136,20 +147,36 @@ export function reedFlags(k, x, z, { n = 14, r = 1.6 } = {}) {
     const h = R.range(1.8, 3.2), tx = R.range(-0.15, 0.15), tz = R.range(-0.15, 0.15);
     props.push({ s: [0.06, h, 0.06], p: [px, gy + h / 2, pz], r: [tz, 0, -tx], c: shade(0x8a8a4a, R.range(0.85, 1.1)) });
     const hx = px + tx * h, hz = pz + tz * h;
-    props.push({ s: [0.22, 0.75, 0.22], p: [hx - tz * 0.3, gy + h + 0.25, hz + tx * 0.3], r: [tz + 0.25, R.range(0, 3), -tx], c: shade(0xe8e0cc, R.range(0.88, 1.05)) });
+    props.push({ form: 'blob', s: [0.16, 0.85, 0.16], p: [hx - tz * 0.3, gy + h + 0.25, hz + tx * 0.3], r: [tz + 0.25, R.range(0, 3), -tx], c: shade(0xe8e0cc, R.range(0.88, 1.05)) });
     props.push({ s: [0.5, 0.06, 0.12], p: [px, gy + h * 0.5, pz], r: [0, R.range(0, 3), 0.5], c: shade(0x7a8a40, R.range(0.85, 1.1)) });   // a blade leaf
   }
 }
 
 // ---------------------------------------------------------------- houses
-/** Stepped hipped roof of straw thatch (5-6 courses), eave overhang ov, ridge along local z. */
+/** Hipped roof over a w × d eave rectangle at y, ridge h above it; four curved slopes (sag > 1: concave), each
+ *  mapped along its fall; lift raises the corners; t = eave thickness. ridge = [x, z] half lengths. */
+function hipRoof(L, w, d, y, h, ridge, c, m, { sag = 1.15, lift = 0, t = 0.25, n = 8 } = {}) {
+  const [rx, rz] = ridge, W = w / 2, D = d / 2;
+  L(0, y, 0, [1, 1, 1], form(c, (E) => {
+    for (const s of [0, 1, 2, 3]) {
+      const across = s % 2 ? D : W, out = s % 2 ? W : D, rA = s % 2 ? rz : rx, rO = s % 2 ? rx : rz, fall = Math.hypot(out - rO, h), a = s * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+      const P = (u, v, dy = 0) => {
+        const k = 2 * u - 1, x = k * (across + (rA - across) * v), z = out + (rO - out) * v, yy = h * v ** sag + lift * Math.abs(k) ** 3 * (1 - v) ** 2 + dy;
+        return [x * ca + z * sa, yy, -x * sa + z * ca, x, fall * v, 0.92 + 0.16 * v];
+      };
+      E.m = m; E.color(c);
+      E.sheet(n * 2, n, (u, v) => P(u, v));                                   // the slope, facing out
+      E.color(c, 0.55);
+      E.sheet(n * 2, 1, (u, v) => { const p = P(u, 0, -t * (1 - v)); p[4] = -0.3 + 0.3 * v; return p; });   // eave edge
+      E.color(c, 0.3); E.m = MAT.plain;
+      E.sheet(n * 2, 3, (u, v) => P(u, v * 0.96, -t), -1);                      // underside
+    }
+  }, m));
+}
+/** Hipped roof of straw thatch: soft bulging slopes, combed courses, a bound ridge roll along local z. */
 function thatch(L, w, d, y, h, col = 0xb39a5c) {
-  const N = 6;
-  for (let i = 0; i < N; i++) {
-    const u = i / N, ww = w * (1 - u * 0.85), dd = d * (1 - u * 0.55);
-    L(0, y + h * u + h / N / 2, 0, [ww, h / N + 0.02, dd], shade(col, 1 - u * 0.12 + (i % 2) * 0.04));
-  }
-  L(0, y + h + 0.12, 0, [0.35, 0.3, d * 0.5], shade(col, 0.7));                                          // ridge bundle
+  hipRoof(L, w, d, y, h, [w * 0.03, d * 0.24], col, MAT.thatch, { sag: 0.92, t: 0.3 });
+  L(0, y + h - 0.02, 0, [0.42, 0.42, d * 0.52], { c: shade(col, 0.75), m: MAT.thatch });
 }
 
 export function stiltHouse(k, x, z, yaw = 0, s = 1) {
@@ -178,11 +205,9 @@ export function hut(k, x, z, yaw = 0, s = 1) {
 // ---------------------------------------------------------------- trees
 export function banyan(k, x, z, s = 1) {
   const gy = k.topAt(x, z), { r: R, props } = k, H = 7 * s;
-  props.push({ s: [2.2 * s, H, 2 * s], p: [x, gy + H / 2, z], r: [0, R.range(0, 3), 0], c: 0x5a4a3a });       // trunk
-  for (let q = 0; q < 5; q++) {                                                                          // buttress roots
-    const a = q / 5 * TAU + R.range(-0.2, 0.2);
-    props.push({ s: [0.7 * s, 1.6 * s, 2.4 * s], p: [x + Math.sin(a) * 1.2 * s, gy + 0.6 * s, z + Math.cos(a) * 1.2 * s], r: [0.3, a, 0], c: shade(0x5a4a3a, R.range(0.85, 1.05)) });
-  }
+  props.push({ s: [1, 1, 1], p: [x, gy - 0.3, z], r: [0, R.range(0, 3), 0], ...form(0x5a4a3a, (E) => {           // fluted trunk flaring into buttress roots
+    E.sheet(40, 14, (u, v) => { const a = u * TAU, y = v * (H + 0.3), b = (1 - v) ** 4, r = s * (0.85 + 0.12 * Math.sin(a * 9 + v * 3) + 0.25 * v * v + b * (0.5 + 1.9 * Math.abs(Math.cos(a * 2.5)) ** 5)); return [Math.cos(a) * r, y, -Math.sin(a) * r, a * s, y, 0.75 + 0.3 * v]; });
+  }, MAT.wood) });
   for (let q = 0; q < 6; q++) {                                                                          // limbs
     const a = q / 6 * TAU + R.range(-0.3, 0.3), l = R.range(4, 6.5) * s;
     props.push({ s: [0.8 * s, 0.8 * s, l], p: [x + Math.sin(a) * l / 2, gy + H - 0.6 * s, z + Math.cos(a) * l / 2], r: [-0.25, a, 0], c: 0x544434 });
@@ -216,10 +241,10 @@ export function paddy(k, [x0, z0, x1, z1], { cell = 6, rice = 0.6 } = {}) {
   for (let x = x0; x < x1; x += cell) for (let z = z0; z < z1; z += cell) {
     const cx = x + cell / 2, cz = z + cell / 2, gy = k.ground(cx, cz);
     const wet = !R.chance(rice);
-    props.push({ s: [cell - 0.5, 0.04, cell - 0.5], p: [cx, gy + 0.03, cz], c: wet ? shade(0x7a8a88, R.range(0.9, 1.05)) : shade(0x6a9a3a, R.range(0.85, 1.12)) });
-    if (!wet) for (let q = 0; q < 6; q++) props.push({ s: [cell * 0.8, 0.22, 0.25], p: [cx, gy + 0.12, cz - cell * 0.35 + q * cell * 0.14], c: shade(0x7aaa44, R.range(0.85, 1.1)) });
-    props.push({ s: [cell, 0.22, 0.45], p: [cx, k.ground(cx, z) + 0.1, z], c: shade(0x7a6a48, R.range(0.9, 1.05)) });      // dikes
-    props.push({ s: [0.45, 0.22, cell], p: [x, k.ground(x, cz) + 0.1, cz], c: shade(0x7a6a48, R.range(0.9, 1.05)) });
+    props.push({ s: [cell - 0.5, 0.04, cell - 0.5], p: [cx, gy + 0.03, cz], m: wet ? MAT.plain : MAT.earth, c: wet ? shade(0x5e6e6a, R.range(0.9, 1.05)) : shade(0x5c5636, R.range(0.85, 1.12)) });
+    if (!wet) for (let q = 0; q < 6; q++) props.push({ form: 'rice', s: [cell * 0.86, 0.26, 0.25], p: [cx, gy + 0.12, cz - cell * 0.35 + q * cell * 0.14], c: shade(0x44702c, R.range(0.85, 1.1)) });
+    props.push({ s: [cell, 0.22, 0.45], p: [cx, k.ground(cx, z) + 0.1, z], m: MAT.cliff, c: shade(0x7a6a48, R.range(0.9, 1.05)) });      // grassy dikes
+    props.push({ s: [0.45, 0.22, cell], p: [x, k.ground(x, cz) + 0.1, cz], m: MAT.cliff, c: shade(0x7a6a48, R.range(0.9, 1.05)) });
   }
 }
 
@@ -227,17 +252,19 @@ export function lotus(k, x, y, z, r = 4) {
   const { r: R, props } = k;
   for (let q = 0, N = Math.round(r * r * 1.2); q < N; q++) {
     const a = R.range(0, TAU), d = Math.sqrt(R.range(0, 1)) * r, s = R.range(0.5, 1.1);
-    props.push({ s: [s, 0.04, s], p: [x + Math.sin(a) * d, y + 0.02, z + Math.cos(a) * d], r: [0, R.range(0, 3), 0], c: shade(0x3e6a2e, R.range(0.85, 1.15)) });
-    if (R.chance(0.15)) props.push({ s: [0.22, 0.4, 0.22], p: [x + Math.sin(a) * d, y + 0.35, z + Math.cos(a) * d], c: R.chance(0.5) ? 0xe89aac : 0xf4e8e0 });
+    props.push({ s: [s, 0.04, s], p: [x + Math.sin(a) * d, y + 0.02, z + Math.cos(a) * d], r: [0, R.range(0, 3), 0], ...form(shade(0x3e6a2e, R.range(0.85, 1.15)), (E) => E.sheet(14, 2, (u, v) => { const t = 0.25 + u * 5.8, r = (s / 2) * v * (1 + 0.05 * Math.sin(t * 5)); return [Math.cos(t) * r, 0.03 + 0.07 * v * v * s, -Math.sin(t) * r, 0, 0, 1.2 - 0.35 * v]; }, -1)) });
+    if (R.chance(0.15)) props.push({ form: 'blob', s: [0.26, 0.36, 0.26], p: [x + Math.sin(a) * d, y + 0.35, z + Math.cos(a) * d], c: R.chance(0.5) ? 0xe89aac : 0xf4e8e0 });
   }
 }
 
 export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true } = {}) {
   const L = k.local(x, y, z, yaw), W = len * 0.24, wood = dragon ? 0x5a2a1a : 0x5a4430;
-  L(0, 0.3, 0, [W * 0.7, 0.5, len * 0.82], wood);                                                         // hull
-  for (const sx of [-1, 1]) L(sx * W * 0.42, 0.65, 0, [0.22, 0.6, len * 0.78], shade(wood, 1.1), [0, 0, sx * 0.2]);
-  L(0, 0.55, len * 0.45, [W * 0.4, 0.4, len * 0.14], wood, [-0.35, 0, 0]);                                // bow rise
-  L(0, 0.55, -len * 0.45, [W * 0.45, 0.4, len * 0.14], wood, [0.35, 0, 0]);                               // stern rise
+  L(0, 0, 0, [1, 1, 1], form(wood, (E) => {                                                              // planked hull: a swept shell, its deck
+    const half = (v) => (W / 2) * Math.max(0.05, 1 - Math.abs(2 * v - 1) ** 2.6), sheer = (v) => 0.78 + 0.75 * Math.abs(2 * v - 1) ** 3;
+    E.sheet(12, 26, (u, v) => { const t = (u - 0.5) * Math.PI, k = Math.sin(t), yy = sheer(v) * (1 - Math.cos(t) ** 0.8) + 0.04; return [half(v) * Math.sign(k) * Math.abs(k) ** 0.6, yy, (v - 0.5) * len, u * W * 1.6, (v - 0.5) * len, 0.7 + 0.4 * Math.abs(k)]; });
+    E.color(wood, 1.25); E.sheet(2, 20, (u, v) => { const q = 0.04 + v * 0.92; return [(u - 0.5) * 1.9 * half(q), 0.42 + 0.5 * Math.abs(2 * q - 1) ** 3, (q - 0.5) * len, u * W, q * len]; }, -1);
+    E.color(wood, 1.5); for (const sx of [-1, 1]) E.sheet(6, 26, (u, v) => { const a = u * TAU; return [sx * half(v) + Math.cos(a) * 0.07, sheer(v) + 0.05 + Math.sin(a) * 0.07, (v - 0.5) * len, a * 0.1, v * len]; });   // gunwales
+  }, MAT.wood));
   if (dragon) {
     L(0, 1.5, len * 0.53, [0.6, 1.8, 0.6], 0xb8902c, [-0.3, 0, 0]);                                         // dragon neck
     L(0, 2.4, len * 0.62, [0.7, 0.6, 1.3], 0xd8a83a);                                                       // head
@@ -245,11 +272,11 @@ export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true
     L(0, 2.2, len * 0.72, [0.5, 0.25, 0.4], 0x8a1e14);                                                      // open jaw
     L(0, 1.4, -len * 0.53, [0.4, 1.4, 0.4], 0xb8902c, [0.5, 0, 0]);                                          // tail
     for (let i = -3; i <= 3; i++) for (const sx of [-1, 1]) {
-      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], i % 2 ? 0xa82a1a : 0xd8b050);                   // shields on the rail
+      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], { c: i % 2 ? 0xa82a1a : 0xd8b050, form: 'blob' });     // shields on the rail
       L(sx * W * 0.85, 0.5, i * len * 0.1 + 0.2, [1.6, 0.08, 0.18], 0x6a4a2a, [0, 0, sx * -0.4]);              // oars
     }
   } else if (roof) {
-    for (let i = 0; i < 5; i++) L(0, 1.1 + Math.sin(i / 4 * Math.PI) * 0.5, -len * 0.18 + i * 0.5, [W * 0.75, 0.12, 0.5], shade(0x8a7448, 1 - i * 0.03));   // bamboo canopy
+    L(0, 0.8, -len * 0.06, [1, 1, 1], form(0x9a8450, (E) => E.sheet(12, 8, (u, v) => { const a = u * Math.PI; return [Math.cos(a) * W * 0.46, Math.sin(a) * 1.15, (v - 0.5) * len * 0.34, a * W * 0.5, v * len * 0.34]; }), MAT.thatch));   // arched bamboo canopy
   }
 }
 
@@ -258,16 +285,14 @@ export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true
  *  little frogs on the rim. Seated on the ground (or y), facing up. s ≈ 1 → 0.8 m across. */
 export function bronzeDrum(k, x, z, yaw = 0, s = 1, y = k.ground(x, z)) {
   const L = k.local(x, y, z, yaw), B = 0x8a6a34, BD = 0x5a4420, BL = 0xc8a050, R0 = 0.42 * s;
-  L(0, 0.12 * s, 0, [R0 * 2.1, 0.24 * s, R0 * 2.1], BD);                                                  // foot
-  L(0, 0.42 * s, 0, [R0 * 1.75, 0.4 * s, R0 * 1.75], B);                                                  // waist
-  L(0, 0.72 * s, 0, [R0 * 2.05, 0.25 * s, R0 * 2.05], shade(B, 1.08));                                    // shoulder
-  for (let q = 0; q < 4; q++) L(0, 0.45 * s, 0, [R0 * 2.0, 0.6 * s, R0 * 2.0], q % 2 ? BD : B, [0, q * Math.PI / 8, 0]);   // rounded by turns
-  L(0, 0.86 * s, 0, [R0 * 2.1, 0.04, R0 * 2.1], shade(BL, 0.85));                                         // the face
-  for (let i = 0; i < 3; i++) L(0, 0.88 * s + i * 0.002, 0, [R0 * (1.6 - i * 0.45), 0.02, R0 * (1.6 - i * 0.45)], i % 2 ? BD : BL, [0, i * 0.4, 0]);   // rings
-  for (let q = 0; q < 6; q++) L(0, 0.9 * s, 0, [R0 * 0.08, 0.02, R0 * 0.7], 0xf0d070, [0, q * Math.PI / 6, 0]);   // the star's rays
+  L(0, 0, 0, [1, 1, 1], form(B, (E) => {
+    lathe(E, [[1.12, 0], [1.05, 0.08], [0.9, 0.2], [0.84, 0.4], [0.86, 0.52], [0.98, 0.6], [1.05, 0.7], [1.04, 0.8], [0.98, 0.86], [1.04, 0.88], [1.02, 0.905]].map(([r, y]) => [r * R0, y * s]), 28, (j) => (j % 2 ? 0.75 : 1.1));
+    for (let i = 0; i < 9; i++) { E.color(i % 2 ? BD : BL, i % 2 ? 1 : 0.9); const r0 = R0 * 1.02 * (1 - i / 9), r1 = R0 * 1.02 * (1 - (i + 1) / 9); E.sheet(28, 1, (u, v) => { const a = u * TAU, r = r0 + (r1 - r0) * v; return [Math.cos(a) * r, 0.905 * s, -Math.sin(a) * r, 0, 0]; }); }   // concentric rings
+  }));
+  for (let q = 0; q < 6; q++) L(0, 0.91 * s, 0, [R0 * 0.08, 0.02, R0 * 0.7], 0xf0d070, [0, q * Math.PI / 6, 0]);   // the star's rays
   for (let q = 0; q < 4; q++) {                                                                            // frogs
     const a = q * Math.PI / 2 + Math.PI / 4;
-    L(Math.sin(a) * R0 * 0.85, 0.94 * s, Math.cos(a) * R0 * 0.85, [0.1 * s, 0.08 * s, 0.14 * s], BL, [0, a, 0]);
+    L(Math.sin(a) * R0 * 0.85, 0.94 * s, Math.cos(a) * R0 * 0.85, [0.1 * s, 0.08 * s, 0.14 * s], { c: BL, form: 'blob' }, [0, a, 0]);
   }
 }
 
@@ -279,8 +304,8 @@ export function rampart(k, pts, { h = 5, w = 6 } = {}) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], Lg = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(bx - ax, bz - az);
     for (let d = 0; d < Lg; d += 3) {
       const l = Math.min(3.2, Lg - d + 0.2), x = ax + (bx - ax) * (d + l / 2) / Lg, z = az + (bz - az) * (d + l / 2) / Lg, gy = k.ground(x, z);
-      for (let c = 0; c < 3; c++) props.push({ s: [w * (1 - c * 0.22), h / 3 + 0.05, l], p: [x, gy + h / 6 + c * h / 3, z], r: [0, yaw, 0], c: shade(0x7a5a3a, R.range(0.85, 1.05) - c * 0.04) });
-      props.push({ s: [w * 0.58, 0.3, l], p: [x, gy + h + 0.1, z], r: [0, yaw, 0], c: shade(0x5a6a32, R.range(0.85, 1.1)) });   // grass crown
+      for (let c = 0; c < 3; c++) props.push({ s: [w * (1 - c * 0.22), h / 3 + 0.05, l], p: [x, gy + h / 6 + c * h / 3, z], r: [0, yaw, 0], m: MAT.earth, c: shade(0x8a6a48, R.range(0.85, 1.05) - c * 0.04) });
+      props.push({ s: [w * 0.58, 0.3, l], p: [x, gy + h + 0.1, z], r: [0, yaw, 0], m: MAT.cliff, c: shade(0x5a6a32, R.range(0.85, 1.1)) });   // grass crown
       const cx = Math.cos(yaw), cz = -Math.sin(yaw);
       for (const sd of [-1, 1]) {
         props.push({ s: [0.22, 1.5, 0.22], p: [x + cx * sd * w * 0.26, gy + h + 0.85, z + cz * sd * w * 0.26], c: 0x4a3424 });
@@ -290,15 +315,17 @@ export function rampart(k, pts, { h = 5, w = 6 } = {}) {
   }
 }
 
-/** Curved roof of dark tile: two slopes in stepped slabs, a ridge beam with upturned dragon-tail ends. */
+/** Curved roof of dark tile: four sweeping slopes with lifted corners, a ridge beam along x with upturned ends. */
 function tileRoof(L, w, d, y, h, col = 0x4a3a34) {
-  for (let i = 0; i < 4; i++) {
-    const u = i / 4;
-    L(0, y + h * u + h / 8, 0, [w * (1 - u * 0.7), h / 4 + 0.02, d * (1 - u * 0.5)], shade(col, 1 - u * 0.1));
-  }
-  L(0, y + h + 0.15, 0, [w * 0.35, 0.3, 0.4], shade(col, 0.8));
-  for (const sx of [-1, 1]) L(sx * w * 0.2, y + h + 0.45, 0, [0.3, 0.6, 0.3], 0x6a5a50, [0, 0, sx * -0.6]);   // upturned ends
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) L(sx * w * 0.5, y + 0.25, sz * d * 0.5, [0.3, 0.5, 0.3], shade(col, 0.85), [sz * 0.5, 0, sx * -0.5]);   // flared eaves
+  const rx = w * 0.24, lift = Math.min(0.9, h * 0.32);
+  hipRoof(L, w, d, y, h, [rx, 0.06], shade(col, 1.25), MAT.tile, { sag: 1.45, lift, t: 0.22, n: 9 });
+  L(0, y + h, 0, [1, 1, 1], form(shade(col, 0.95), (E) => {
+    E.sheet(6, 22, (u, v) => { const a = u * TAU, x = (2 * v - 1) * (rx + 0.35), e = Math.abs(2 * v - 1) ** 7, r = 0.17 * (1 - 0.55 * e); return [x, 0.12 + e * Math.min(1, h * 0.4) + Math.sin(a) * r * 1.3, Math.cos(a) * r, x, a * 0.2]; }, -1);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) E.sheet(6, 10, (u, v) => {                     // hip ridges down to the corners
+      const a = u * TAU, k = 1 - v, X = rx + (w / 2 - rx) * k, Z = (d / 2) * k, yy = h * v ** 1.45 + lift * k * k - h, r = 0.1 + 0.05 * k;
+      return [sx * X + Math.cos(a) * r * 0.7, yy + 0.05 + Math.sin(a) * r, sz * Z + Math.cos(a) * r * 0.7, a * r, v * 3];
+    });
+  }, MAT.rock));
 }
 
 export function templeGate(k, x, z, yaw = 0, s = 1) {
@@ -323,7 +350,7 @@ export function shrine(k, x, z, yaw = 0, s = 1) {
 
 export function haystack(k, x, z, s = 1) {
   const gy = k.topAt(x, z), { r: R, props } = k;
-  for (let i = 0; i < 5; i++) props.push({ s: [2.4 * s * (1 - i * 0.17), 0.6 * s, 2.4 * s * (1 - i * 0.17)], p: [x, gy + 0.3 * s + i * 0.55 * s, z], r: [0, R.range(0, 3), 0], c: shade(0xc8a85a, R.range(0.85, 1.05)) });
+  props.push({ s: [1, 1, 1], p: [x, gy, z], r: [0, R.range(0, 3), 0], ...form(shade(0xc8a85a, R.range(0.85, 1.05)), (E) => lathe(E, [[1.15, 0], [1.32, 0.35], [1.3, 0.9], [1.12, 1.5], [0.8, 2.15], [0.42, 2.75], [0.1, 3.1]].map(([r, y]) => [r * s, y * s]), 18, (j) => 0.8 + j * 0.04), MAT.thatch) });
   props.push({ s: [0.12, 1.2 * s, 0.12], p: [x, gy + 3.2 * s, z], c: 0x5a4030 });
 }
 
@@ -395,7 +422,7 @@ export function dongSonHouse(out, x, y, z, yaw = 0, s = 1, { roof = 0x8a7448, wo
   for (let i = 0; i < N; i++) {
     const t = (i + 0.5) / N * 2 - 1, lz = t * span / 2, rise = 2.2 * s * t * t, top = R0 + 3.1 * s + rise, hw = W / 2 + 1.1 * s + rise * 0.25;
     const slope = Math.hypot(hw, top - R0 + 0.4), ang = Math.atan2(top - R0 + 0.4, hw);
-    for (const sx of [-1, 1]) L(sx * hw / 2, (top + R0 - 0.4) / 2, lz, [slope + 0.3, 0.32 * s, span / N + 0.12], shade(roof, 0.92 + (i % 2) * 0.06), [0, 0, -sx * ang]);
+    for (const sx of [-1, 1]) L(sx * hw / 2, (top + R0 - 0.4) / 2, lz, [slope + 0.3, 0.32 * s, span / N + 0.12], { m: MAT.thatch, c: shade(roof, 0.95) }, [0, 0, -sx * ang]);
     L(0, top + 0.1, lz, [0.5 * s, 0.35 * s, span / N + 0.1], shade(roof, 0.7));                 // ridge bundle
   }
   // boat-prow gables: the ridge beams sweep on up and out past both ends, a bird finial on each tip
@@ -538,7 +565,7 @@ export function bambooScreen(k, pts, { gap = 2.2, h = 9 } = {}) {
       }
       for (let q = 0, N = R.int(2, 3); q < N; q++) {
         const s = R.range(1.8, 3.2);
-        props.push({ s: [s, s * R.range(0.5, 0.8), s * R.range(0.7, 1)], p: [x + R.range(-1.2, 1.2), gy + hh * R.range(0.72, 1.02), z + R.range(-1.2, 1.2)], r: [R.range(-0.3, 0.3), R.range(0, 3), R.range(-0.3, 0.3)], c: shade(R.chance(0.3) ? 0x6a8e3a : 0x4e7a30, R.range(0.75, 1.1)) });
+        props.push({ form: 'spray', n: 5, s: [s, s * R.range(0.5, 0.8), s * R.range(0.7, 1)], p: [x + R.range(-1.2, 1.2), gy + hh * R.range(0.72, 1.02), z + R.range(-1.2, 1.2)], r: [R.range(-0.3, 0.3), R.range(0, 3), R.range(-0.3, 0.3)], c: shade(R.chance(0.3) ? 0x6a8e3a : 0x4e7a30, R.range(0.75, 1.1)) });
       }
     }
   }
@@ -569,9 +596,9 @@ export function earthWall(k, pts, { h = 1.8, w = 2.4 } = {}) {
     for (let d = 0; d < Lg; d += 2) {
       const l = Math.min(2.2, Lg - d + 0.2), x = ax + (bx - ax) * (d + l / 2) / Lg, z = az + (bz - az) * (d + l / 2) / Lg, gy = k.ground(x, z) - 0.15;
       const hh = h * R.range(0.85, 1.1);
-      props.push({ s: [w, hh * 0.6, l], p: [x, gy + hh * 0.3, z], r: [0, yaw, 0], c: shade(0x8a6a48, R.range(0.85, 1.05)) });
-      props.push({ s: [w * 0.7, hh * 0.42, l], p: [x, gy + hh * 0.8, z], r: [0, yaw, 0], c: shade(0x7a5c3e, R.range(0.85, 1.05)) });
-      props.push({ s: [w * 0.66, 0.16, l], p: [x, gy + hh + 0.05, z], r: [0, yaw, 0], c: shade(0x5e6a34, R.range(0.85, 1.1)) });
+      props.push({ m: MAT.earth, s: [w, hh * 0.6, l], p: [x, gy + hh * 0.3, z], r: [0, yaw, 0], c: shade(0x8a6a48, R.range(0.85, 1.05)) });
+      props.push({ m: MAT.earth, s: [w * 0.7, hh * 0.42, l], p: [x, gy + hh * 0.8, z], r: [0, yaw, 0], c: shade(0x7a5c3e, R.range(0.85, 1.05)) });
+      props.push({ m: MAT.cliff, s: [w * 0.66, 0.16, l], p: [x, gy + hh + 0.05, z], r: [0, yaw, 0], c: shade(0x5e6a34, R.range(0.85, 1.1)) });
       for (let q = 0; q < 6; q++) {                                                                  // the crest of stakes
         const t = (q + R.range(0.1, 0.9)) / 6 - 0.5, sx = x + Math.sin(yaw) * t * l, sz = z + Math.cos(yaw) * t * l, sh = R.range(0.9, 1.5);
         props.push({ s: [0.12, sh, 0.12], p: [sx, gy + hh + sh / 2, sz], r: [R.range(-0.25, 0.25), 0, R.range(-0.25, 0.25)], c: shade(0x9a9450, R.range(0.8, 1.1)) });
@@ -604,7 +631,7 @@ export function granary(k, x, z, yaw = 0, s = 1) {
   for (let q = -2; q <= 2; q++) L(q * W / 5, FH + 1.2 * s, 0, [0.06, 2.2 * s, D + 0.04], 0x7a6440);   // wall battens
   L(0, FH + 0.9 * s, -D / 2 - 0.04, [1.2 * s, 1.5 * s, 0.08], 0x3a2a1a);                            // hatch
   thatch(L, W + 1.8 * s, D + 2 * s, FH + 2.3 * s, 3.2 * s, 0xa88e52);
-  for (let q = 0; q < 3; q++) L(R.range(-W / 2, W / 2), 0.3, -D / 2 - R.range(0.6, 1.4), [0.8, 0.6, 0.6], shade(0xc8b080, R.range(0.85, 1.05)));   // rice sacks
+  for (let q = 0; q < 3; q++) L(R.range(-W / 2, W / 2), 0.3, -D / 2 - R.range(0.6, 1.4), [0.8, 0.6, 0.6], { c: shade(0xc8b080, R.range(0.85, 1.05)), form: 'blob' });   // rice sacks
 }
 
 /** Dinh: a warlord's hall on a stone-faced terrace (h), red columns, a long curved roof of dark tile with dragon-tail
@@ -651,10 +678,10 @@ export function jetty(k, x, z, yaw = 0, len = 14, { w = 2.6, y = 0.25 } = {}) {
 /** Trâu: a grey water buffalo with swept-back horns, standing or grazing (head down). */
 export function buffalo(k, x, z, yaw = 0, s = 1) {
   const gy = k.ground(x, z), L = k.local(x, gy, z, yaw), C = shade(0x4a4648, k.r.range(0.85, 1.1)), graze = k.r.chance(0.5);
-  L(0, 1.05 * s, 0, [1.1 * s, 0.9 * s, 2.2 * s], C); L(0, 1.4 * s, -0.4 * s, [1.0 * s, 0.4 * s, 0.9 * s], C);
+  const B = { c: C, form: 'blob' }; L(0, 1.05 * s, 0, [1.15 * s, 1.0 * s, 2.4 * s], B); L(0, 1.32 * s, 0.45 * s, [0.85 * s, 0.7 * s, 1.0 * s], B); L(0, 1.15 * s, -0.7 * s, [1.0 * s, 0.85 * s, 0.9 * s], B);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) L(sx * 0.35 * s, 0.35 * s, sz * 0.75 * s, [0.24 * s, 0.7 * s, 0.24 * s], shade(C, 0.8));
   const hy = graze ? 0.55 : 1.2, hz = graze ? 1.45 : 1.35;
-  L(0, hy * s, hz * s, [0.62 * s, 0.6 * s, 0.8 * s], C, [graze ? 0.6 : 0, 0, 0]);
+  L(0, (hy + 1.1) / 2 * s, (hz - 0.25) * s, [0.55 * s, 0.62 * s, 1.0 * s], B, [graze ? 0.6 : 0.1, 0, 0]); L(0, hy * s, hz * s, [0.5 * s, 0.52 * s, 0.6 * s], B, [graze ? 0.6 : 0, 0, 0]); L(0, (hy - 0.12) * s, (hz + 0.3) * s, [0.34 * s, 0.32 * s, 0.5 * s], { c: shade(C, 0.8), form: 'blob' }, [graze ? 0.6 : 0.2, 0, 0]);
   for (const sx of [-1, 1]) {
     L(sx * 0.45 * s, (hy + 0.35) * s, (hz - 0.2) * s, [0.7 * s, 0.14 * s, 0.14 * s], 0xd8ccb0, [0, sx * 0.3, sx * 0.4]);
     L(sx * 0.75 * s, (hy + 0.5) * s, (hz - 0.45) * s, [0.14 * s, 0.14 * s, 0.5 * s], 0xd8ccb0, [0.5, 0, 0]);
@@ -701,7 +728,7 @@ export function citadelGate(k, x, z, { pass = 7.2, depth = 10, h = 8, w = 22, ya
   // bastions: 0.5 m lifts, battered on the outer three faces (the passage side stays plumb), timber lacing every 4th lift
   for (const sx of [-1, 1]) for (let y = 0, row = 0; y < h - 0.01; y += 0.5, row++) {
     const bat = y * 0.07, lace = row % 4 === 3, wb = bw - bat, cx = sx * (pass / 2 + wb / 2);
-    L(cx, y + 0.25, 0, [wb, 0.5, D - bat * 2], lace ? shade(LACE, R.range(0.85, 1.1)) : shade(EARTH[R.int(0, 3)], R.range(0.9, 1.06) * (row % 6 < 3 ? 1 : 0.95)));
+    L(cx, y + 0.25, 0, [wb, 0.5, D - bat * 2], lace ? shade(LACE, R.range(0.85, 1.1)) : { m: MAT.earth, c: shade(EARTH[R.int(0, 3)], R.range(0.95, 1.03)) });
     if (row % 3 === 1 && y > 1) for (let q = 0; q < 3; q++) L(cx + R.range(-wb / 3, wb / 3), y + 0.25, (D - bat * 2) / 2 + 0.02, [0.22, 0.2, 0.06], 0x2a1c14);   // putlog holes
   }
   // passage: jamb posts both sides every 2.5 m, a lintel and ceiling planks, the earth over it up to the wall walk
@@ -709,7 +736,7 @@ export function citadelGate(k, x, z, { pass = 7.2, depth = 10, h = 8, w = 22, ya
   for (let lz = -depth / 2 + 0.4; lz <= depth / 2; lz += 2.4) for (const sx of [-1, 1]) L(sx * (pass / 2 - 0.2), ph / 2, lz, [0.42, ph, 0.42], 0x3a2618);
   L(0, ph + 0.25, 0, [pass + 0.6, 0.5, depth], 0x2e1e14);
   for (const sz of [-1, 1]) L(0, ph + 0.45, sz * (depth / 2 + 0.1), [pass + 2.2, 0.8, 0.8], 0x4a2f20);                          // lintels, both faces
-  L(0, (ph + 0.5 + h) / 2, 0, [pass + 0.2, h - ph - 0.5, depth], shade(EARTH[1], 0.92));
+  L(0, (ph + 0.5 + h) / 2, 0, [pass + 0.2, h - ph - 0.5, depth], { m: MAT.earth, c: shade(EARTH[1], 0.92) });
   // name board on the outer face over the lintel (the map may lay its lettering over it)
   L(0, ph + 1.45, depth / 2 + 0.15, [3.4, 1.15, 0.14], 0x1e1410); L(0, ph + 1.45, depth / 2 + 0.1, [3.8, 1.45, 0.08], 0xa07c34);
   // wall walk deck + timber parapet front and back
@@ -742,8 +769,11 @@ export function citadelGate(k, x, z, { pass = 7.2, depth = 10, h = 8, w = 22, ya
 export function parasol(k, x, y, z, s = 1, col = 0xd0a020) {
   const { props } = k, P = 5.2 * s;
   props.push({ s: [0.16 * s, P, 0.16 * s], p: [x, y + P / 2, z], c: 0x5a2a14 });
-  for (const [w, dy, c] of [[3.4, 0, shade(col, 0.72)], [3.1, 0.2, col], [2.3, 0.45, shade(col, 0.94)], [1.3, 0.7, shade(col, 0.88)], [0.4, 0.95, 0xe8c860]])
-    for (const a of [0, Math.PI / 4]) props.push({ s: [w * s, 0.24 * s, w * s], p: [x, y + P + dy * s, z], r: [0, a, 0], c });
+  for (const [w, dy, h] of [[3.4, 0, 0.75], [2.4, 0.5, 0.55], [1.4, 0.9, 0.45]]) props.push({ s: [1, 1, 1], p: [x, y + P + dy * s, z], ...form(col, (E) => {      // pleated silk tiers
+    E.sheet(48, 6, (u, v) => { const a = u * TAU, r = (w / 2) * s * (1 - v) * (1 + 0.02 * Math.cos(a * 16)); return [Math.cos(a) * r, h * s * Math.sin(v * Math.PI / 2), -Math.sin(a) * r, 0, 0, 0.9 + 0.12 * Math.cos(a * 16) + 0.1 * v]; });
+    E.color(shade(col, 0.6)); E.sheet(48, 1, (u, v) => { const a = u * TAU, r = (w / 2) * s; return [Math.cos(a) * r, (v - 1) * 0.22 * s, -Math.sin(a) * r, 0, 0]; });
+  }) });
+  props.push({ form: 'blob', s: [0.25 * s, 0.4 * s, 0.25 * s], p: [x, y + P + 1.45 * s, z], c: 0xe8c860 });
   for (let q = 0; q < 8; q++) { const a = q * Math.PI / 4 + 0.2; props.push({ s: [0.1 * s, 0.9 * s, 0.1 * s], p: [x + Math.sin(a) * 1.6 * s, y + P - 0.45 * s, z + Math.cos(a) * 1.6 * s], c: q % 2 ? 0x8a1e14 : 0xe0b440 }); }
 }
 

@@ -17,8 +17,7 @@
 import { vox, B, P, md, mirX, lamellar } from '../../../../src/hero/model.js';
 import { hash01 } from '../../../../src/core/rng.js';
 import { FV, glove, bracer, boot, symH } from '../../../../src/chars/parts.js';
-import { withVox } from '../voxbody.js';
-import { VOX } from '../vox/docanhthac.js';
+import { withSkin } from '../skin.js';
 
 export const HV = 0.013;
 export const C = {
@@ -240,8 +239,8 @@ const strand = (i, n) => {                                  // the halberd's vio
 };
 
 export const DOCANHTHAC_DEF = {
-  // body: the Higgsfield model voxelised (../vox, suquan/tools/glb2vox.py); hands, weapon and chains stay authored here
-  build: withVox(() => ({ parts: limbs(torso()), head: head(), bv: FV, hv: HV, pauldron, weapon: weaponGeo() }), VOX, 'docanhthac'),
+  // body: the textured Higgsfield model (../skin.js, suquan/tools/glb2mesh.py); weapon and chains are authored here
+  build: withSkin(() => ({ weapon: weaponGeo() }), 'docanhthac'),
   chains() {
     const out = [];
     // the cloak from the rings behind the shoulders (one broad, heavy sheet), the sash tails at the left hip

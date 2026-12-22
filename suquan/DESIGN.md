@@ -117,21 +117,32 @@ W=960 H=540 node suquan/tools/shot.mjs "http://localhost:8123/suquan/?go=story&c
 (a battle frame ≈ 0.5-1 s): budget 30-90 s per shot; check `PAGEERROR` lines first. Also play the battle script in
 your head against the map's zone / anchor tables: every beat position must land on walkable ground.
 
-## 10. Higgsfield models (voxel bodies)
+## 10. Natural look: textured models, photographic surfaces
 
-Every officer's and boss's body is a Higgsfield model: a concept render (`gpt_image_2_5`, front view, A-pose, empty
-hands) lifted to a textured, auto-rigged GLB (`meshy_v7_image_to_3d`), then voxelised onto the engine rig by
-`suquan/tools/glb2vox.py` → `suquan/src/chars/vox/<id>.js` (generated data). `suquan/src/chars/voxbody.js` `withVox`
-swaps a def's authored body for it and keeps the authored hands (closed grips), weapon and chains;
-`python3 suquan/tools/wirevox.py <id>` wires a new one. The converter re-poses the A-pose limbs straight down, fits the
-torso between the rig's hip and shoulder sockets, stretches each limb bone to the rig's length (elbows, wrists, knees,
-ankles stay on the rig, so grips and foot IK still meet), voxelises at FV = 0.0125 m with texture colours quantised to
-56, and fills each part's interior per slice. Check bodies without a battle: `/suquan/tools/viewer.html?ids=a,b&zoom=2`.
-Sharper pass: 2K high-quality concept re-renders (gpt_image_2_5 quality high, the first concepts as references) →
-Meshy 7 ultra, 100 k polys; 128-colour palettes; playable officers also get a fine body (FV / 2, `vox/<id>.hi.js`,
-≈ 1.1-1.6 M vertices) for the player's own officer in battle only — fetched on demand by voxbody.js `loadFine` under
-the loading card (suquan/src/main.js deploy), so a session downloads only the officer it plays.
+The engine stays voxel; this overlay replaces what is drawn (never what is simulated).
+
+**Officers.** A 2K concept render (`gpt_image_2_5`, front view, A-pose, empty hands) → a textured, auto-rigged 100 k GLB
+(`meshy_v7_image_to_3d`, ultra) → `suquan/tools/glb2mesh.py` → `suquan/src/chars/skin/<id>.{js,jpg}` (60 k triangles, the
+head's own triangles untouched; 2048² texture). The converter fits the A-pose body to the engine rig's joints and curls
+the fingers round the grip. `chars/skin.js` `withSkin` skins it to the rig; weapons and cloth chains stay authored, drawn
+smooth (`hero/model.js`, `hero/secondary.js`). Loaded on demand under the loading card (main.js deploy). Portraits:
+`node suquan/tools/faces.mjs` → `<id>.face.jpg`. Check bodies: `/suquan/tools/viewer.html?ids=a,b&zoom=2`.
+
+**Soldiers.** Four 20 k GLBs (head-wrap, conical hat, helmet, officer) → `glb2mesh.py --crowd --tex 1024 --tris
+7000,1800,450` (officer 9000,2400,600) → `suquan/src/crowd/skin/`. `crowd/view.js` keeps the engine's poses and draws
+each body set as one instanced draw per LOD, bones in a float texture. Pure-magenta cloth in the texture is dyed with the
+army's colour. `bakeFigure` gives the reserve ranks and the fallen.
+
+**Scenery.** `suquan/tools/nature_tex.py` makes the tiling surfaces and leaf cut-outs in `suquan/src/world/tex/` from
+generated photographs. `core/voxel.js` turns the maps' box lists into rounded shapes with a surface id per vertex (a box
+may name its own `m`, `form` or `build(E)`); `world/nature.js` textures them; `world/terrain.js` draws the ground, one
+continuous rock surface and trees; `post/post.js` is the clean grade and native-resolution rendering, stepping the
+render scale down when frames run long (`?hq` or `?dpr=n` pins it).
+
+Checks: `node suquan/checks/imports.mjs` (every import resolves), `importmap.mjs`, `walk.mjs`.
+
 Higgsfield jobs (2K concept → ultra GLB): dinhbolinh 82f8ad28 → dcebaa25 · nguyenbac e3e3830e → 4cb0450a · lehoan
 6a7657df → c2d7e110 · dinhlien 61b155e6 → b24acad4 · phambachho 2a5a5cd5 → 2ef5d4f3 · khuongviet 694b63fc → d42e70ad ·
 docanhthac d68ba7ac → 23f228ad · ngoxuongvan 8325b767 → e0baeb69 · nguyensieu 07f1af36 → c6673f2c · kieuconghan
 fc4c9f3c → fa6d0ab1.
+Soldier jobs (Meshy, 20 k): hat 6e6d9001 · officer 9d11ea06 · wrap e0d762de · helmet bdfdf10f.

@@ -17,8 +17,7 @@ import * as THREE from 'three';
 import { vox, B, P, md } from '../../../../src/hero/model.js';
 import { hash01 } from '../../../../src/core/rng.js';
 import { FV, hand, symH } from '../../../../src/chars/parts.js';
-import { withVox } from '../voxbody.js';
-import { VOX } from '../vox/khuongviet.js';
+import { withSkin } from '../skin.js';
 
 export const HV = 0.013;
 export const C = {
@@ -215,13 +214,11 @@ const tasselSeg = (i, n) => vox([B([-1, -6, -1], [1, 0, 1], (x, y) => (i === 0 ?
 const cordSeg = (i, n) => vox([B([-1, -6, -1], [1, 0, 1], (x, y) => (i === n - 1 && y < -4 ? C.Kl : C.Kd))], FV, { jitter: 0.04, ao: 0.15 });
 
 export const KHUONGVIET_DEF = {
-  // body: the Higgsfield model voxelised (../vox, suquan/tools/glb2vox.py); hands, weapon and chains stay authored here
-  build: withVox(() => ({ parts: limbs(torso()), head: head(), bv: FV, hv: HV, weapon: weaponGeo() }), VOX, 'khuongviet'),   // no pauldron: none
+  // body: the textured Higgsfield model (../skin.js, suquan/tools/glb2mesh.py); weapon and chains are authored here
+  build: withSkin(() => ({ weapon: weaponGeo() }), 'khuongviet'),   // no pauldron: none
   chains() {
     const out = [];
-    // the cà sa's fall from the left shoulder (heaviest), the robe's front panel, the cord tails, the mala tassel
-    out.push({ joint: 'chest', anchor: [0.04, 0.22, -0.12], rest: [-0.05, -1, -0.1], n: 7, len: 0.14, stiff: 0.16, drag: 0.22, wind: 1, cone: 76, sway: 0.18,
-      seg: fallSeg, hit: ['chest', 'hips', 'thighL', 'thighR', 'kneeL', 'kneeR'] });
+    // the robe's front panel, the cord tails, the mala tassel (the cà sa itself is part of the body model)
     out.push({ joint: 'hips', anchor: [0, -0.04, 0.13], rest: [0, -1, 0.1], n: 5, len: 0.12, stiff: 0.12, drag: 0.15, wind: 0.4, face: [0, 0, 1], cone: 68, sway: 0.08,
       seg: panelSeg, hit: [['thighL', 0.035], ['thighR', 0.035], ['kneeL', 0.035], ['kneeR', 0.035]] });
     for (const dx of [0, 0.02]) out.push({ joint: 'hips', anchor: [-0.1 + dx, 0.04, 0.13], rest: [-0.15, -1, 0.15], n: 3, len: 0.07, stiff: 0.1, drag: 0.14, wind: 0.6,

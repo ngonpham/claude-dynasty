@@ -1,6 +1,6 @@
 <h1 align="center">十二使君 · Thập Nhị Sứ Quân</h1>
 
-<p align="center"><b>Loạn 12 sứ quân · 944–968</b><br>Một trò chơi hành động «nhất kỵ đương thiên» bằng khối voxel, chạy ngay trên trình duyệt.</p>
+<p align="center"><b>Loạn 12 sứ quân · 944–968</b><br>Một trò chơi hành động «nhất kỵ đương thiên» với nhân vật và cảnh vật dựng 3D chi tiết, chạy ngay trên trình duyệt.</p>
 
 ---
 
@@ -117,7 +117,7 @@ hiển thị. Khi thêm chữ Hán mới vào `suquan/`, chạy `python3 suquan/
 
 ## English summary
 
-**十二使君 · Thập Nhị Sứ Quân** is a Dynasty-Warriors-style voxel musou set in Vietnam's Anarchy of the Twelve Warlords
+**十二使君 · Thập Nhị Sứ Quân** is a Dynasty-Warriors-style musou set in Vietnam's Anarchy of the Twelve Warlords
 (944–968): Đinh Bộ Lĩnh of Hoa Lư and his captains bring the warlords down one by one and found Đại Cồ Việt in 968. It
 runs on the Voxel Musou engine as an **overlay** — an importmap in `suquan/index.html` swaps the engine's content and UI
 modules for this game's versions under `suquan/src/` (same paths, same exports); the original game at `/` is unchanged.

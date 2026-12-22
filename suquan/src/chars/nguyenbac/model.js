@@ -13,8 +13,7 @@
 import { vox, B, P, md, mirX, lamellar } from '../../../../src/hero/model.js';
 import { hash01 } from '../../../../src/core/rng.js';
 import { FV, hand, bareArm, boot, symH } from '../../../../src/chars/parts.js';
-import { withVox } from '../voxbody.js';
-import { VOX } from '../vox/nguyenbac.js';
+import { withSkin } from '../skin.js';
 
 export const HV = 0.013;
 export const C = {
@@ -182,8 +181,8 @@ const tassel = (i, n) => vox([B([-1, -6, -1], [2, 0, 2], (x, y, z) => (i === n -
   0.012, { jitter: 0.06, ao: 0.2 });
 
 export const NGUYENBAC_DEF = {
-  // body: the Higgsfield model voxelised (../vox, suquan/tools/glb2vox.py); hands, weapon and chains stay authored here
-  build: withVox(() => ({ parts: limbs(torso()), head: head(), bv: FV, hv: HV, pauldron, weapon: weaponGeo() }), VOX, 'nguyenbac'),
+  // body: the textured Higgsfield model (../skin.js, suquan/tools/glb2mesh.py); weapon and chains are authored here
+  build: withSkin(() => ({ weapon: weaponGeo() }), 'nguyenbac'),
   chains() {
     const legs = [['thighL', 0.03], ['thighR', 0.03], ['kneeL', 0.03], ['kneeR', 0.03]];
     return [

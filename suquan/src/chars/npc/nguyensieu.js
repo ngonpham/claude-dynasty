@@ -15,8 +15,7 @@ import * as POLEARM from '../../../../src/chars/npc/polearm.js';
 import { vox, B, P, md, mirX, lamellar } from '../../../../src/hero/model.js';
 import { hash01 } from '../../../../src/core/rng.js';
 import { FV, hand, bracer, boot, symH } from '../../../../src/chars/parts.js';
-import { withVox } from '../voxbody.js';
-import { VOX } from '../vox/nguyensieu.js';
+import { withSkin } from '../skin.js';
 
 const HV = 0.013;
 const C = {
@@ -213,8 +212,8 @@ const tassel = (i) => {
 const DEF = {
   scale: 1.1,
   reach: { tip: 2.62, butt: 0.72 },
-  // body: the Higgsfield model voxelised (../vox, suquan/tools/glb2vox.py); hands, weapon and chains stay authored here
-  build: withVox(() => ({ parts: limbs(torso()), head: head(), bv: FV, hv: HV, pauldron, weapon: weaponGeo() }), VOX),
+  // body: the textured Higgsfield model (../skin.js, suquan/tools/glb2mesh.py); weapon and chains are authored here
+  build: withSkin(() => ({ weapon: weaponGeo() }), 'nguyensieu'),
   chains() {
     const out = [];
     // the egret plume from the front knot of the head-wrap: blue at the root, pale blue and white at the tips
