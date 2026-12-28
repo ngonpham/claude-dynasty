@@ -25,6 +25,7 @@
 // huts and palisade catch fire after it falls (free / trial: already burning). A new battle resets both.
 import * as THREE from 'three';
 import { boxesGeometry, shade } from '../../../../src/core/voxel.js';
+import { FIELDS } from '../nature.js';
 import { lit } from '../../../../src/world/castle.js';
 import { GATES } from '../../../../src/world/map.js';
 import {
@@ -113,11 +114,11 @@ export default {
   },
   fog: [36, 290],
   post: { sat: 1.22, rays: 1.1, rayTint: [1.0, 0.62, 0.3], exposure: 1.4 },
-  light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffb682, 3.2], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
+  light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffc194, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
   castle: null,
   terrain: {
-    soil: { packed: 0x88735c, stony: 0x6a5a48, turf: 0x57602e }, puddles: 0.2, wet: 0.12,
-    pave: () => -0.4,                                                          // country lanes and beaten earth
+    soil: { packed: 0x7f7262, stony: 0x665a4c, turf: 0x57602e }, puddles: 0.2, wet: 0.12,
+    pave: () => -2,                                                          // country lanes and beaten earth
     bare: (x, z) => (z > 20 && z < 112 && Math.abs(x) < 50) || (z > -186 && z < -150 && Math.abs(x) < 26) || (z > 112 && z < 147 && Math.abs(x) < 14) || (z > 144 && z < 194 && Math.abs(x) < 15),
     rock: () => -9,                                                            // no bare rock: earth and grass
     scorch: { n: 30, area: [-48, -38, 48, 110], spots: [[0, 10, 1.1], [-6, 14, 0.9], [7, 13, 0.9], ...GRANARIES.map(([x, z]) => [x - 4, z, 1.0])] },
@@ -291,11 +292,8 @@ export default {
       }
       pos.needsUpdate = true; ground.geometry.computeVertexNormals(); ground.geometry.computeBoundingSphere();
     }
-    const wmat = new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.32, metalness: 0.18 });
     const sheet = (x0, z0, x1, z1) => {
-      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(g, wmat); m.position.set((x0 + x1) / 2, WY - 0.02, (z0 + z1) / 2); m.receiveShadow = true; m.name = 'far-water';
-      root.add(m);
+      FIELDS.water.push([(x0 + x1) / 2, WY - 0.02, (z0 + z1) / 2, x1 - x0, z1 - z0, 1]);                      // (terrain.js stillWater)
     };
     sheet(-1600, FAR_Z + 2, 1600, 1600);
     for (const sx of [-1, 1]) sheet(sx < 0 ? -1600 : 120, river(sx * 120) - HW - 2.5, sx < 0 ? -120 : 1600, river(sx * 120) + HW + 2.5);

@@ -15,7 +15,15 @@ export const photo = () => P;
 export function setAtmo(sky = {}) { baseAtmo(sky); P = sky.photo || null; }
 export { installHaze };
 
+/** The photographed sky for other shaders (river.js): GLSL skyAt(world direction) and its uniforms (null: no photo). */
+export const SKY_GLSL = /* glsl */`
+  uniform sampler2D tSky; uniform vec3 uGain; uniform float uTurn;
+  vec3 skyAt(vec3 d) { vec2 uv = vec2(fract(atan(d.x, d.z) / 6.2831853 + uTurn), clamp((degrees(asin(clamp(d.y, -1.0, 1.0))) + 6.0) / 96.0, 0.001, 0.999)); vec3 e = textureLod(tSky, uv, 0.0).rgb; e = min(e * e, 0.97); return e / (1.0 - e) * uGain; }`;
+let shared = null;
+export const skyUniforms = () => shared;
+
 export function createSky() {
+  shared = null;
   if (!P || typeof document === 'undefined') return base();
   if (!imgs.has(P.img)) { const t = texture(`sky/${P.img}.jpg`, false); t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; imgs.set(P.img, t); }
   const m = base(), old = m.material, g = P.gain ?? 1, tint = new THREE.Color(P.tint ?? 0xffffff);
@@ -40,6 +48,7 @@ export function createSky() {
   Object.assign(mat.uniforms, { tSky: { value: null }, uHazeC: { value: HAZE.clone() }, uGain: { value: new THREE.Vector3(tint.r * g, tint.g * g, tint.b * g) }, uTurn: { value: (P.u ?? 0.5) - SUN_AZ / (Math.PI * 2) }, uHz: { value: P.haze ?? 0.6 }, uSun: { value: P.sun ?? 1 } });
   // the picture outlives the map (world.js disposes a set's uniform textures): hand it over behind a getter
   const pic = imgs.get(P.img); Object.defineProperty(mat.uniforms.tSky, 'value', { get: () => pic, enumerable: true });
+  shared = { tSky: mat.uniforms.tSky, uGain: mat.uniforms.uGain, uTurn: mat.uniforms.uTurn };
   old.dispose(); m.material = mat;
   return m;
 }

@@ -163,10 +163,14 @@ export function reedFlags(k, x, z, { n = 14, r = 1.6 } = {}) {
   for (let i = 0; i < n; i++) {
     const a = R.range(0, TAU), d = R.range(0, r), px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d, gy = k.ground(px, pz);
     const h = R.range(1.8, 3.2), tx = R.range(-0.15, 0.15), tz = R.range(-0.15, 0.15);
-    props.push({ s: [0.06, h, 0.06], p: [px, gy + h / 2, pz], r: [tz, 0, -tx], c: shade(0x8a8a4a, R.range(0.85, 1.1)) });
+    if (i % 2 === 0) props.push({ s: [1, 1, 1], p: [px, gy, pz], r: [tz * 0.5, R.range(0, 3), -tx * 0.5], ...form(shade(0x9a9a6a, R.range(0.9, 1.15)), (E) => {   // real reed grass, its top a pale plume
+      for (const [c, s] of [[1, 0], [0.4, 0.92]]) { const o = E.idx.length, b = E.col.length; E.card([0, h * 0.62, 0], [0.75 * c, 0, 0.75 * s], [0.1, h * 0.64, 0.05], [0, 1, 0], 1, 0.502, 0.998, 0.503, 0.985); for (let q = b + 6; q < b + 12; q += 3) { E.col[q] = 1.5; E.col[q + 1] = 1.4; E.col[q + 2] = 1.35; } }
+    }, MAT.crop) }); else R.range(0, 3);
     const hx = px + tx * h, hz = pz + tz * h;
-    props.push({ form: 'blob', s: [0.16, 0.85, 0.16], p: [hx - tz * 0.3, gy + h + 0.25, hz + tx * 0.3], r: [tz + 0.25, R.range(0, 3), -tx], c: shade(0xe8e0cc, R.range(0.88, 1.05)) });
-    props.push({ s: [0.5, 0.06, 0.12], p: [px, gy + h * 0.5, pz], r: [0, R.range(0, 3), 0.5], c: shade(0x7a8a40, R.range(0.85, 1.1)) });   // a blade leaf
+    { const a = R.range(0, 6.28); R.next(); R.next(); props.push({ s: [1, 1, 1], p: [hx, gy + h * 0.86, hz], r: [tz, a, -tx], ...form(0xd8ccb4, (E) => {          // the plume: a one-sided spray of silky threads
+      for (let q = 0; q < 26; q++) { const t = q / 26, y = 0.62 * t, l = 0.26 * Math.sin(Math.PI * (0.16 + 0.8 * t)), b = (q % 2 ? 1 : -1) * (0.3 + 0.5 * E.rnd(q)), dx = Math.cos(b) * l, dz = Math.sin(b) * l, x0 = 0.14 * t * t; E.color(0xe2d8c4, 0.75 + 0.4 * E.rnd(q + 40));
+        const i0 = E.v(x0, y, 0, 0, 1, 0, 0, 0), i1 = E.v(x0, y + 0.02, 0, 0, 1, 0, 0, 0), i2 = E.v(x0 + dx, y - 0.1 * l + 0.05, dz, 0, 1, 0, 0, 0), i3 = E.v(x0 + dx * 0.6, y + 0.055, dz * 0.6, 0, 1, 0, 0, 0); E.idx.push(i0, i3, i1, i0, i2, i3); }
+    }) }); }
   }
 }
 
@@ -279,21 +283,31 @@ export function lotus(k, x, y, z, r = 4) {
 }
 
 export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true } = {}) {
-  const L = k.local(x, y, z, yaw), W = len * 0.24, wood = dragon ? 0x5a2a1a : 0x5a4430;
+  const L = k.local(x, y, z, yaw), W = len * 0.24, wood = dragon ? 0x4a2a1c : 0x544334;
   L(0, 0, 0, [1, 1, 1], form(wood, (E) => {                                                              // planked hull: a swept shell, its deck
     const half = (v) => (W / 2) * Math.max(0.05, 1 - Math.abs(2 * v - 1) ** 2.6), sheer = (v) => 0.78 + 0.75 * Math.abs(2 * v - 1) ** 3;
     E.sheet(12, 26, (u, v) => { const t = (u - 0.5) * Math.PI, k = Math.sin(t), yy = sheer(v) * (1 - Math.cos(t) ** 0.8) + 0.04; return [half(v) * Math.sign(k) * Math.abs(k) ** 0.6, yy, (v - 0.5) * len, u * W * 1.6, (v - 0.5) * len, 0.7 + 0.4 * Math.abs(k)]; });
     E.color(wood, 1.25); E.sheet(2, 20, (u, v) => { const q = 0.04 + v * 0.92; return [(u - 0.5) * 1.9 * half(q), 0.42 + 0.5 * Math.abs(2 * q - 1) ** 3, (q - 0.5) * len, u * W, q * len]; }, -1);
     E.color(wood, 1.5); for (const sx of [-1, 1]) E.sheet(6, 26, (u, v) => { const a = u * TAU; return [sx * half(v) + Math.cos(a) * 0.07, sheer(v) + 0.05 + Math.sin(a) * 0.07, (v - 0.5) * len, a * 0.1, v * len]; });   // gunwales
-  }, MAT.wood));
+  }, MAT.plank));
   if (dragon) {
-    L(0, 1.5, len * 0.53, [0.6, 1.8, 0.6], 0xb8902c, [-0.3, 0, 0]);                                         // dragon neck
-    L(0, 2.4, len * 0.62, [0.7, 0.6, 1.3], 0xd8a83a);                                                       // head
-    L(0, 2.75, len * 0.58, [0.15, 0.6, 0.15], 0xe8c860, [0.5, 0, 0]);                                        // horn
-    L(0, 2.2, len * 0.72, [0.5, 0.25, 0.4], 0x8a1e14);                                                      // open jaw
-    L(0, 1.4, -len * 0.53, [0.4, 1.4, 0.4], 0xb8902c, [0.5, 0, 0]);                                          // tail
+    L(0, 0, 0, [1, 1, 1], form(0x86602a, (E) => {                                                          // carved, gilded prow: a scaled S-neck, a maned head, a curled tail
+      const tube = (P, r0, r1, c, sq = 1, n = 18) => { E.color(c); E.sheet(12, n, (u, v) => { const f = v * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), t = f - i, g = (k) => P[Math.max(0, Math.min(P.length - 1, k))], h = (q) => { const [a, b, d, e] = [g(i - 1)[q], g(i)[q], g(i + 1)[q], g(i + 2)[q]]; return 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); }, y = h(1), z = h(2), dy = g(i + 1)[1] - g(i)[1], dz = g(i + 1)[2] - g(i)[2], l = Math.hypot(dy, dz) || 1, a = u * TAU, r = r0 + (r1 - r0) * v, sc = 0.9 + 0.2 * Math.abs(Math.sin(v * n * 1.6 + (Math.round(u * 12) % 2) * 1.57)); return [h(0) + Math.cos(a) * r * sq, y + Math.sin(a) * r * dz / l, z - Math.sin(a) * r * dy / l, a * r, v * 2, sc]; }); };
+      const z0 = len * 0.47, N = [[0, 0.7, z0 - 0.5], [0, 1.2, z0 + 0.25], [0, 2.0, z0 + 0.35], [0, 2.7, z0 + 0.1], [0, 3.05, z0 + 0.45]];
+      tube(N, 0.42, 0.22, 0x86602a, 0.8, 22);
+      E.color(0x8a2418); for (let i = 0; i < 9; i++) { const t = i / 8, y = 1.0 + t * 1.95, z = z0 - 0.1 - 0.28 * Math.sin(t * 2.6) + (t > 0.8 ? (t - 0.8) * 1.2 : 0); E.sheet(2, 3, (u, v) => [(u - 0.5) * 0.08 * (1 - v), y + v * 0.12 + (u - 0.5) * 0.16, z - 0.05 - v * 0.34]); }   // back fins
+      E.color(0x926c30); E.blob(0, 3.12, z0 + 0.72, 0.27, 0.24, 0.42, { q: 1.2, nu: 16, nv: 10 }); E.blob(0, 3.17, z0 + 1.12, 0.19, 0.12, 0.32, { q: 1.3 }); E.blob(0, 3.24, z0 + 1.38, 0.15, 0.09, 0.1);      // skull, snout, nose
+      E.color(0x7a1e14); E.blob(0, 3.02, z0 + 1.05, 0.13, 0.05, 0.3); E.color(0x86602a); E.blob(0, 2.92, z0 + 1.0, 0.16, 0.06, 0.32, { q: 1.2 });                                                             // mouth, jaw
+      for (const q of [-1, 1]) {
+        E.color(0xf0e6cc); E.blob(q * 0.19, 3.28, z0 + 0.88, 0.075, 0.075, 0.075); E.color(0x120c08); E.blob(q * 0.235, 3.29, z0 + 0.92, 0.035, 0.04, 0.04); for (let i = 0; i < 4; i++) { E.color(0xf0e6cc); E.blob(q * 0.12, 3.06, z0 + 1.02 + i * 0.09, 0.018, 0.045, 0.02, { nu: 5, nv: 4 }); }
+        tube([[q * 0.13, 3.3, z0 + 0.66], [q * 0.2, 3.62, z0 + 0.45], [q * 0.26, 3.86, z0 + 0.1], [q * 0.24, 4.05, z0 - 0.2]], 0.055, 0.015, 0xd8c8a0, 1, 8);
+        for (let i = 0; i < 6; i++) tube([[q * 0.2, 3.2 - i * 0.07, z0 + 0.6], [q * (0.34 + i * 0.01), 3.24 - i * 0.12, z0 + 0.25], [q * 0.3, 3.1 - i * 0.16, z0 - 0.12 - 0.05 * i]], 0.045, 0.01, 0x8a2418, 1, 5);      // mane
+        tube([[q * 0.13, 3.2, z0 + 1.34], [q * 0.34, 3.3, z0 + 1.5], [q * 0.46, 3.1, z0 + 1.42]], 0.016, 0.006, 0x926c30, 1, 6);                                                                                                   // whiskers
+      }
+      tube([[0, 0.8, -len * 0.45], [0, 1.6, -len * 0.53], [0, 2.4, -len * 0.52], [0, 2.7, -len * 0.47], [0, 2.4, -len * 0.45]], 0.3, 0.05, 0x86602a, 0.7, 16);
+    }, MAT.wood));
     for (let i = -3; i <= 3; i++) for (const sx of [-1, 1]) {
-      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], { c: i % 2 ? 0xa82a1a : 0xd8b050, form: 'blob' });     // shields on the rail
+      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], { c: i % 2 ? 0x7e2418 : 0xa07e42, form: 'blob', m: MAT.wood });     // shields on the rail
       L(sx * W * 0.85, 0.5, i * len * 0.1 + 0.2, [1.6, 0.08, 0.18], 0x6a4a2a, [0, 0, sx * -0.4]);              // oars
     }
   } else if (roof) {

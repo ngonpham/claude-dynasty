@@ -66,12 +66,12 @@ export function topAt(x, z) {
 function paveBase(x, z) {
   if (waterD(x, z) < HW + 4.5) return -9;
   // noise paving only grows out of the road (bulges joined to it): far from the route it left orphan flagstone islands
-  let m = noise2(x * 0.07, z * 0.07, 5) * 1.3 - 0.62 - 1.2 * smooth(4, 9, routeDist(x, z));
+  let m = (T.road ? noise2(x * 0.07, z * 0.07, 5) * 1.3 - 0.62 : -0.62) - 1.2 * smooth(4, 9, routeDist(x, z));
   if (T.pave) m += T.pave(x, z);                                             // squares, courtyards, parade grounds
   const hole = noise2(x * 0.15, z * 0.15, 8);                                // broken patches of bare dust
   return m - Math.max(0, Math.min(1, (hole - 0.5) / 0.14)) * 1.0;
 }
-const roadTerm = (d) => 1.25 * Math.max(0, 1 - d / 3.4);
+const roadTerm = (d) => (T.road ?? 0) * Math.max(0, 1 - d / 3.8);                  // def.terrain.road: how firmly the road is paved (0: a dirt track)
 /** Paving mask 0..1: 1 = paved road / plaza, 0 = packed dirt. */
 function paveMask(x, z) { return Math.max(0, Math.min(1, paveBase(x, z) + roadTerm(routeDist(x, z)))); }
 
@@ -100,24 +100,24 @@ function splatMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), C = { ...SOIL, ...T.soil };
   m.customProgramCacheKey = () => 'ground';
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
+    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 }, uRoad: { value: T.road ?? 0 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aPave, aSoil; varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrass = aGrass; vGp = position; vPave = aPave; vSoil = aSoil; vGn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;
-      uniform float uWet, uPud; uniform vec3 ${Object.keys(SOIL).map((k) => 'c_' + k).join(', ')};
+      uniform float uWet, uPud, uRoad; uniform vec3 ${Object.keys(SOIL).map((k) => 'c_' + k).join(', ')};
       vec3 gNrm; float gR, gCav, gMir;
       const vec3 L3 = vec3(0.3, 0.55, 0.15);
-      ${NOISE_GLSL} ${SURF_GLSL}
-      float fbm3(vec2 p) { return dwNoise(p) * 0.55 + dwNoise(p * 2.3 + 7.0) * 0.3 + dwNoise(p * 5.1 + 3.0) * 0.15; }`)
+      ${SURF_GLSL}
+      float fbm3(vec2 p) { return nzNoise(p) * 0.55 + nzNoise(p * 2.3 + 7.0) * 0.3 + nzNoise(p * 5.1 + 3.0) * 0.15; }`)
       .replace('#include <color_fragment>', `
         vec2 w = vec2(vGp.x, -vGp.z), dx = dFdx(w), dy = dFdy(w);
-        float ds = length(cameraPosition - vGp), k1 = dwNoise(w * 0.19), k2 = dwNoise(w * 0.27 + 40.0), n1 = fbm3(w * 0.16), n2 = fbm3(w * 0.7 + 21.0), n3 = dwNoise(w * 0.045 + 9.0);
+        float ds = length(cameraPosition - vGp), k1 = nzNoise(w * 0.19), k2 = nzNoise(w * 0.27 + 40.0), n1 = fbm3(w * 0.16), n2 = fbm3(w * 0.7 + 21.0), n3 = nzNoise(w * 0.045 + 9.0);
         float road = 1.0 - smoothstep(1.6, 5.2, vPave.y + (n2 - 0.5) * 2.4);
         // how much of each: trampled earth on the road and in drifts, stony dirt elsewhere, turf, mud where damp, ash
         float wTurf = smoothstep(0.3, 0.72, vGrass + (n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.25), wMud = smoothstep(0.35, 0.8, vSoil.x + (n2 - 0.5) * 0.5) * (1.0 - 0.7 * wTurf), wBurn = smoothstep(0.3, 1.05, vSoil.y + (n2 - 0.5) * 1.1);
         float wPack = clamp(road + smoothstep(0.45, 0.62, n1), 0.0, 1.0);
-        float pM = vPave.x + 1.25 * max(0.0, 1.0 - vPave.y / 3.4), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.45 + 3.1) - 0.5) * 0.75);
+        float pM = vPave.x + uRoad * max(0.0, 1.0 - vPave.y / 3.8), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.45 + 3.1) - 0.5) * 0.75);
         vec4 W = vec4((1.0 - wPack), wPack, 0.0, 0.0);
         W *= 1.0 - wMud; W.z = wMud;
         Srf s0 = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), s1 = s0, s2 = s0;
@@ -128,7 +128,7 @@ function splatMaterial() {
         float tone = 0.72 + 0.56 * n1;
         vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z; vec3 tn = s0.n * Q.x + s1.n * vec3(1.4, 1.4, 1.0) * Q.y + s2.n * Q.z; float hh = dot(H, Q);
         gR = 0.9 * Q.x + 0.94 * Q.y + 0.7 * Q.z;
-        if (wBurn > 0.01) { Srf b = sVar(${LAYER.burnt}, w, dx, dy, k2); float q = 0.88 * smoothstep(0.1, 0.9, wBurn + (b.h - 0.5) * 0.6); alb = mix(alb, b.a * vec3(0.062, 0.055, 0.05), q); tn = mix(tn, b.n, q); }
+        if (wBurn > 0.01) { Srf b = sVar(${LAYER.burnt}, w, dx, dy, k2); float q = 0.88 * smoothstep(0.1, 0.9, wBurn + (b.h - 0.5) * 0.6); alb = mix(alb, b.a * vec3(0.062, 0.055, 0.05), q); tn = mix(tn, b.n, q); gR = mix(gR, 0.95, q); }
         if (wTurf > 0.01) {
           Srf g = sVar(${LAYER.turf}, w, dx, dy, k1); float q = smoothstep(0.32, 0.68, wTurf + (g.h - hh) * 0.35);
           vec3 gc = mix(vec3(dot(g.a, L3)), g.a, 0.55) * c_turf * mix(vec3(0.78, 0.9, 0.72), vec3(1.3, 1.15, 0.8), smoothstep(0.3, 0.75, n3 * 0.6 + n2 * 0.4));
@@ -147,11 +147,12 @@ function splatMaterial() {
         float pud = smoothstep(0.46, 0.56, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
         alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.42, max(damp * 0.6, rim * 0.8));
         alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, pud); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
+        tn.xy *= mix(1.0, 0.4, smoothstep(9.0, 45.0, ds));
         gCav = mix(0.5 + 0.5 * smoothstep(0.0, 0.45, hh), 1.0, pud);
         gNrm = normalize(vec3(vGn.x * (1.0 - pud) + tn.x, vGn.y * max(tn.z, 0.3), vGn.z * (1.0 - pud) - tn.y));
         diffuseColor.rgb = alb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gCav; material.specularColorBlended *= gCav;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gCav * (1.0 - 0.5 * gMir); material.specularColorBlended *= gCav * (1.0 - 0.5 * gMir);')
       .replace('#include <normal_fragment_maps>', `normal = ${toView('gNrm')};`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gCav; reflectedLight.indirectSpecular *= gCav;')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
@@ -225,13 +226,13 @@ function stillWater(root) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SURF, { uT: WIND });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aClr; varying float vClr; varying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvClr = aClr; vP = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vClr; varying vec3 vP; uniform float uT; vec3 wN; ${NOISE_GLSL} ${SURF_GLSL}
-      float wv(vec2 p) { return dwNoise(p * 1.3 + uT * vec2(0.3, 0.2)) * 0.05 + dwNoise(p * 4.1 - uT * vec2(0.45, 0.7)) * 0.018 + dwNoise(p * 11.0 + uT * vec2(1.1, 0.9)) * 0.005; }`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vClr; varying vec3 vP; uniform float uT; vec3 wN; ${SURF_GLSL}
+      float wv(vec2 p) { return nzNoise(p * 1.3 + uT * vec2(0.3, 0.2)) * 0.05 + nzNoise(p * 4.1 - uT * vec2(0.45, 0.7)) * 0.018 + nzNoise(p * 11.0 + uT * vec2(1.1, 0.9)) * 0.005; }`)
       .replace('#include <color_fragment>', `
         vec2 q = vP.xz; float e = 0.05, h0 = wv(q), d = length(cameraPosition - vP), calm = 1.0 / (1.0 + d * 0.06);
         wN = normalize(vec3(h0 - wv(q + vec2(e, 0.0)), e / (0.75 * calm + 0.08), h0 - wv(q + vec2(0.0, e))));
-        Srf s = sVar(${LAYER.mud}, q, dFdx(q), dFdy(q), dwNoise(q * 0.3)); float alg = smoothstep(0.52, 0.75, dwNoise(q * 0.8 + 3.0) * 0.6 + dwNoise(q * 3.1) * 0.4);
-        diffuseColor.rgb *= mix(vec3(1.0), s.a, 0.7) * (0.5 + 0.7 * dwNoise(q * 0.4)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.014), alg * 0.5);`)
+        Srf s = sVar(${LAYER.mud}, q, dFdx(q), dFdy(q), nzNoise(q * 0.3)); float alg = smoothstep(0.52, 0.75, nzNoise(q * 0.8 + 3.0) * 0.6 + nzNoise(q * 3.1) * 0.4);
+        diffuseColor.rgb *= mix(vec3(1.0), s.a, 0.7) * (0.5 + 0.7 * nzNoise(q * 0.4)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.014), alg * 0.5);`)
       .replace('#include <normal_fragment_maps>', `normal = ${toView('wN')};`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         gl_FragColor.a = 1.0 - clamp(0.05 + 0.95 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0), 0.0, 0.96);`);
@@ -403,7 +404,14 @@ function mountains() {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   geo.setIndex(ix);
   geo.computeBoundingSphere();
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+  const mm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
+  mm.onBeforeCompile = (sh) => {                                              // forest crowns, clearings and gullies on the slopes
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMp; ${NOISE_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 a = vec2(atan(vMp.x, vMp.z) * 90.0, vMp.y * 0.42); float n = dwNoise(a * 1.1) * 0.4 + dwNoise(a * 2.9 + 5.0) * 0.32 + dwNoise(a * 7.3) * 0.28, g = dwNoise(vec2(a.x * 0.35 + a.y * 0.12, a.y * 0.16));
+      diffuseColor.rgb *= 0.78 + 0.3 * n + 0.18 * g;`);
+  };
+  const m = new THREE.Mesh(geo, mm);
   m.renderOrder = -0.5;
   return m;
 }

@@ -5,7 +5,6 @@
 // is divided by its own mean and multiplies the vertex colour.
 import * as THREE from 'three';
 import { LAYER, SURF, SURF_GLSL, loadSurfaces } from './surface.js';
-import { NOISE_GLSL } from 'engine/world/sky.js';
 
 export const MAT = { plain: 0, wood: 1, rock: 2, leaf: 3, bamboo: 4, thatch: 5, tuft: 6, tile: 7, earth: 8, cliff: 9, plank: 10, weave: 11, poles: 12, bark: 13, brick: 14, block: 15, turf: 16, water: 17, crown: 18, trunk: 19, crop: 20, canvas: 21, char: 22, straw: 23, iron: 24 };
 /** What the dressing tells the ground crew (world.js plants after the set is up): paddies [x0, z0, x1, z1], water sheets [x, y, z, w, d]. */
@@ -72,7 +71,7 @@ export function patchNatural(mat) {
         varying vec2 vNuv; flat varying float vNmat; varying vec3 vNp; varying vec3 vNn;
         uniform sampler2D tNcrown, tNcrownN, tNbamboo, tNcrop; uniform float uWet, uWindT;
         vec3 nWnrm; float nRgh; int nM; float nCav;
-        ${NOISE_GLSL.replaceAll('dw', 'nz')} ${CUT_GLSL} ${SURF_GLSL}
+        ${CUT_GLSL} ${SURF_GLSL}
         float fbmW(vec2 p) { return nzNoise(p * 1.7 + uWindT * vec2(0.35, 0.22)) * 0.09 + nzNoise(p * 5.3 - uWindT * vec2(0.5, 0.8)) * 0.03 + nzNoise(p * 13.0 + uWindT * 1.3) * 0.008; }
         // a scan laid along the prop's own uv; rot: the scan's grain runs across (planks)
         Srf nUv(int l, vec2 q, vec3 n, float k, bool rot, float amp) {
@@ -101,8 +100,8 @@ export function patchNatural(mat) {
           else if (nM == ${MAT.plank}) { s = nUv(L = ${LAYER.plank}, vNuv, nG, 1.0, true, 1.2); s.a *= 0.8 + 0.4 * nMac; }
           else if (nM == ${MAT.thatch}) {
             s = nUv(L = ${LAYER.thatch}, vNuv + vec2(0.0, 0.03) * nzNoise(vNuv * 9.0), nG, 1.0, false, 1.5);
-            float c = fract(vNuv.y / 0.74 + 0.06 * nzNoise(vec2(vNuv.x * 7.0, 3.0)));                     // the courses' cut ends, shaded under
-            s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.4) * (0.55 + 0.6 * s.h) * mix(1.12, 0.5, smoothstep(0.86, 1.0, c)) * (0.72 + 0.5 * nMac);
+            float c = fract(vNuv.y / 0.98 + 0.2 * nzNoise(vec2(vNuv.x * 5.0, 3.0)) + 0.1 * nzNoise(vec2(vNuv.x * 23.0, 9.0)));                     // the courses' cut ends, shaded under
+            s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.4) * (0.55 + 0.6 * s.h) * mix(1.06, 0.74, smoothstep(0.8, 1.0, c)) * (0.72 + 0.5 * nMac);
           }
           else if (nM == ${MAT.tile}) { s = nUv(L = ${LAYER.tile}, vNuv, nG, 1.0, false, 1.6); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.35) * mix(0.35, 1.25, s.h) * (0.75 + 0.45 * nMac); s.a = mix(s.a, vec3(0.8, 1.1, 0.5) * 0.7, 0.45 * smoothstep(0.62, 0.8, nMac) * (1.0 - s.h)); }
           else if (nM == ${MAT.weave}) { s = nUv(L = ${LAYER.weave}, vNuv, nG, 1.0, false, 1.0); s.a *= 0.75 + 0.45 * nMac; }
@@ -122,11 +121,11 @@ export function patchNatural(mat) {
           else if (nM == ${MAT.block}) { s = sTri(L = ${LAYER.block}, vNp, nG, 1.0, nWnrm); s.a *= 0.75 + 0.45 * nMac; }
           else if (nM == ${MAT.earth}) {
             vec3 n2; s = sTri(L = ${LAYER.clay}, vNp, nG, 1.5, nWnrm); { Srf f = sTri(${LAYER.clay}, vNp.zyx * vec3(0.83, 1.0, 0.83) + 7.3, nG.zyx, 0.93, n2); float k = smoothstep(0.38, 0.62, nzNoise(vNp.xz * 0.31 + vNp.y * 0.5)); s.a = mix(s.a, f.a, k); s.h = mix(s.h, f.h, k); }   // two lays of the scan, no repeat
-            s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.5);
+            s.a = mix(vec3(1.0), mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.5), 0.62);
             // rammed courses a hand-span and a half high, weather streaks from the crown, damp and moss at the foot
             float cy = vNp.y / 0.42 + 0.25 * nzNoise(vNp.xz * 0.4), cr = fract(cy), up = smoothstep(0.75, 0.3, abs(nG.y));
             s.a *= mix(1.0, (0.86 + 0.28 * nzHash(vec2(floor(cy), 3.0))) * mix(0.62, 1.0, smoothstep(0.0, 0.09, min(cr, 1.0 - cr))), up);
-            s.a *= mix(1.0, 0.66 + 0.5 * nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.3, vNp.y * 0.18)), up) * (0.8 + 0.4 * nMac);
+            s.a *= mix(1.0, 0.8 + 0.3 * nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.3, vNp.y * 0.18)), up) * (0.8 + 0.4 * nMac);
             float tp = smoothstep(0.7, 0.93, nG.y + (s.h - 0.5) * 0.3 + (nMac - 0.5) * 0.5);                 // turf on what lies flat
             if (tp > 0.01) { Srf g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.105, 0.03), tp); s.a = mix(s.a, g.a, tp); }
           }

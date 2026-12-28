@@ -364,6 +364,7 @@ export function createPost({ canvas, width, height }) {
     slow = 0; ema = 16.7;
     if (scale > 1 || (scale > MIN && sceneRT.samples <= 2)) { scale = Math.max(scale > 1 ? 1 : MIN, scale * 0.85); setSize(vw, vh); }
     else if (sceneRT.samples > 0) { sceneRT.samples = sceneRT.samples > 2 ? 2 : 0; sceneRT.dispose(); }
+    else if (!far.low) far.low = true;                                     // (world.js halves the shadow map)
     else atmos.material.uniforms.uAoOn.value = 0;
   }
   const far = { shadow: null, light: new THREE.Vector3(0, 1, 0), x: 0, z: 0, r: 34, shade: atmos.material.uniforms.uShade.value };

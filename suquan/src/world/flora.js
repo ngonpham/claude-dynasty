@@ -124,7 +124,7 @@ export function meadow(root, list, soil, reach = 52) {
         vec4 g = texture2D(tG, vG + vT); g.a *= smoothstep(0.0, 0.14, up - 0.1 * rt - 0.22 * smoothstep(0.35, 1.0, ex));   // feet: single blades, never a cut edge
         diffuseColor.a = cutA(g.a, vG, 1500.0); if (diffuseColor.a < 0.02) discard;
         vec3 bl = g.rgb * mix(vec3(0.85, 0.95, 0.7), vec3(1.25, 1.12, 0.85), vR);
-        diffuseColor.rgb *= mix(uSoil, bl, smoothstep(0.05, 0.45, up)) * (0.72 + 0.4 * smoothstep(0.0, 0.7, up));`)
+        diffuseColor.rgb *= mix(uSoil, bl, smoothstep(0.05, 0.45, up)) * (0.6 + 0.26 * smoothstep(0.0, 0.7, up));`)
       .replace('#include <normal_fragment_maps>', `normal = ${toView('normalize(vec3((vR - 0.5) * 0.5, 1.0, (fract(vR * 7.0) - 0.5) * 0.5))')};`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35; material.specularColorBlended *= 0.35;');
   };

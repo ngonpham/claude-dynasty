@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { createWorld as base } from 'engine/world/world.js';
 import { on } from 'engine/core/events.js';
-import { patchTree, startScans, WIND, WET } from './nature.js';
+import { patchTree, cells, startScans, WIND, WET } from './nature.js';
 import { bakeInto } from '../crowd/view.js';
 import { createSky, photo } from './sky.js';
 import { floraLod } from './flora.js';
@@ -37,7 +37,7 @@ export function createWorld(scene, post) {
   const dress = () => {
     const now = scene.children.findLast((o) => o.name.startsWith('map-'));
     if (!now) return;
-    if (now !== root) plant(now);
+    if (now !== root) { plant(now); const g = now.getObjectByName('ground'); if (g) cells(g, 44); }   // (maps sink their river beds into the ground mesh first)
     if (now !== root) now.traverse((o) => {
       if (o.name === 'fallen') bakeInto(o.geometry, 'wrap', 0x4a2a22, { l: 1, lie: true });
       const m = o.material?.map;
@@ -76,6 +76,7 @@ export function createWorld(scene, post) {
   /** main.js, once every image is in: bake the light and the far shade from the real pictures. */
   world.settle = () => { bakeEnv(); farIn = 0; };
   world.update = (dt, focus, game) => {
+    if (post.far.low && near.mapSize.x > 2048) { near.mapSize.set(2048, 2048); near.map?.dispose(); near.map = null; }
     t += dt; WIND.value = t; update(dt, focus, game);
     floraLod(focus.x, focus.z); post.far.x = focus.x; post.far.z = focus.z;
     if (farIn >= 0 && farIn-- === 0) { const p = sun.position.clone(), q = sun.target.position.clone(); drawFar(); sun.position.copy(p); sun.target.position.copy(q); }

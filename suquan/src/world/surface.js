@@ -25,8 +25,10 @@ const arr = (srgb, px) => {
   return t;
 };
 const toS = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+/** 256² lattice of random values: smooth value noise in one tap (nzNoise) instead of four hashes. */
+const lattice = () => { const d = new Uint8Array(65536); let s = 1234567; for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s >> 16; } const t = new THREE.DataTexture(d, 256, 256, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
 /** Shared uniforms: materials take these objects by reference (Object.assign(sh.uniforms, SURF)). */
-export const SURF = { tA: { value: arr(true, NAMES.flatMap((k) => LAYERS[k][1].map(toS))) }, tN: { value: arr(false, NAMES.flatMap(() => [128, 128, 128])) } };
+export const SURF = { tNoi: { value: lattice() }, tA: { value: arr(true, NAMES.flatMap((k) => LAYERS[k][1].map(toS))) }, tN: { value: arr(false, NAMES.flatMap(() => [128, 128, 128])) } };
 
 let job;
 /** Fetch and upload the scans once (world.js hands over the renderer); resolves when every layer is on the GPU. */
@@ -64,7 +66,9 @@ const f = (v) => v.toFixed(4);
  *  sTri(layer, p, n, k, out world normal)          triplanar at k × the layer's size (vertical faces keep the scan upright) */
 export const SURF_GLSL = /* glsl */`
   precision highp sampler2DArray;
-  uniform sampler2DArray tA, tN;
+  uniform sampler2DArray tA, tN; uniform sampler2D tNoi;
+  float nzNoise(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return textureLod(tNoi, (i + f + 0.5) / 256.0, 0.0).r; }
+  float nzHash(vec2 p) { return textureLod(tNoi, (floor(p) + 0.5) / 256.0, 0.0).r; }
   const float sSize[${N}] = float[${N}](${NAMES.map((k) => f(LAYERS[k][0])).join(', ')});
   const float sRough[${N}] = float[${N}](${NAMES.map((k) => f(LAYERS[k][2])).join(', ')});
   const vec3 sInv[${N}] = vec3[${N}](${NAMES.map((k) => `vec3(${LAYERS[k][1].map((v) => f(1 / v)).join(', ')})`).join(', ')});

@@ -465,11 +465,12 @@ function supplies(b, r, x, z, yaw, n = 6) {
 }
 
 /** A round rattan shield of radius R facing local +z: dished rings, a bronze boss, a bound rim. */
-const shieldForm = (c, R) => form(c, (E) => {
+const shieldForm = (c, R, flat = false) => form(c, (E0) => {
+  const T = flat ? (p) => [p[0], p[2], -p[1], ...p.slice(3)] : (p) => p, E = Object.create(E0); E.sheet = (a, b, f, o) => E0.sheet(a, b, (...q) => T(f(...q)), o); E.blob = (x, y, z, a, b, d, o) => (flat ? E0.blob(x, z, -y, a, d, b, o) : E0.blob(x, y, z, a, b, d, o));
   E.sheet(28, 5, (u, v) => { const a = u * Math.PI * 2, r = R * v; return [Math.cos(a) * r, Math.sin(a) * r, 0.09 * (1 - v * v), a * r, r * 3, 0.85 + 0.3 * (Math.floor(v * 5) % 2)]; }, 1);
   E.color(c, 0.5); E.sheet(28, 1, (u, v) => { const a = u * Math.PI * 2, r = R * v; return [Math.cos(a) * r, Math.sin(a) * r, 0.05 * (1 - v)]; }, -1);
   E.color(0x4a3524); E.sheet(6, 28, (u, v) => { const t = u * Math.PI * 2, a = v * Math.PI * 2; return [Math.cos(a) * (R + Math.cos(t) * 0.022), Math.sin(a) * (R + Math.cos(t) * 0.022), Math.sin(t) * 0.022]; });
-  E.m = MAT.iron; E.color(0xb08a3c); E.blob(0, 0, 0.09, R * 0.2, R * 0.2, 0.05, { nu: 12, nv: 6 });
+  E0.m = MAT.iron; E.color(0xb08a3c); E.blob(0, 0, 0.09, R * 0.2, R * 0.2, 0.05, { nu: 12, nv: 6 });
 }, MAT.weave);
 /** Shield rack: a low rail with four round shields leaning on it (red 魏 faces, bronze bosses). */
 function shieldRack(b, r, x, z, yaw) {
@@ -658,10 +659,10 @@ export function buildDressing(root, def, { army, castle = null, sites = [] } = {
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.55, 0.2) * (0.03 + 0.2 * rBack * vReedY);`);
     };
     // unit stalk (y -0.5 … 0.5): three tapering sections, then a slim seed head
-    const reedGeo = boxesGeometry([
-      { s: [1, 0.5, 1], p: [0, -0.25, 0], c: 0x9a8454, skip: [3] }, { s: [0.55, 0.4, 0.55], p: [0, 0.2, 0], c: 0xb09662, skip: [3] },
-      { s: [1.15, 0.13, 1.15], p: [0, 0.455, 0], c: 0x5e3e22, skip: [3] },
-    ]);
+    const reedGeo = boxesGeometry([{ s: [1, 1, 1], p: [0, 0, 0], ...form(0x8f8a52, (E) => {
+      lathe(E, [[0.34, -0.5], [0.28, 0], [0.18, 0.33]], 6); E.color(0x4a2f1c); lathe(E, [[0.18, 0.33], [0.62, 0.345], [0.7, 0.4], [0.62, 0.455], [0.16, 0.465]], 8, (j) => 0.8 + 0.1 * j); E.color(0xb09a62); lathe(E, [[0.13, 0.465], [0.05, 0.53]], 5);
+      for (const [a, l, w] of [[0.4, 0.95, 1.1], [2.5, 0.75, 0.9], [4.4, 1.05, 1]]) { E.color(0x76803c, w); const c = Math.cos(a), q = Math.sin(a); E.sheet(2, 5, (u, v) => { const o = 7 * v * v, e = (u - 0.5) * 0.9 * (1 - v * v); return [c * o - q * e, -0.5 + l * v - 0.25 * v * v * v, q * o + c * e]; }); }   // strap leaves bending out
+    }) }]);
     const reedM = new THREE.InstancedMesh(reedGeo, reedMat, reeds.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     reeds.forEach(([x, y, z, h, tx, tz], i) => {
@@ -740,7 +741,7 @@ export function buildDressing(root, def, { army, castle = null, sites = [] } = {
         const gy = ground(x, z), yaw = r.range(0, 6.28), L = local(props, x, gy, z, yaw), kind = r.int(0, 2);
         if (kind === 0) {
           const face = r.chance(0.6) ? 0x6e2418 : 0x9a8058;
-          const c = shade(face, r.range(0.8, 1.05)); L(0, 0.04, 0, [1, 1, 1], shieldForm(c, 0.42), [-Math.PI / 2 + r.range(-0.14, 0.14), r.range(-0.2, 0.2), 0]); r.next(); r.next(); r.next();
+          const c = shade(face, r.range(0.8, 1.05)); L(0, 0.03, 0, [1, 1, 1], shieldForm(c, 0.42, true), [r.range(-0.12, 0.12), r.range(-0.2, 0.2), 0]); r.next(); r.next(); r.next();
         } else if (kind === 1) {
           const len = r.range(1.2, 2.6);
           L(0, 0.05, 0, [0.06, 0.06, len], 0x6b4a2e, [0, 0, 0]);                  // sun-bleached shaft, not a black bar
@@ -841,7 +842,7 @@ export function buildDressing(root, def, { army, castle = null, sites = [] } = {
   // dull red to black ash, never one flat orange slab
   const logs = [], coals = [], cr = makeRng(91), COALS = [0xff8a30, 0xe0561c, 0xa8300f, 0x5a180a, 0x1e0e08];
   for (const [x, y, z, s, , g] of fires) {
-    if (g) continue;                                                            // gate / set fires burn on the wreck itself
+    if (g || s < 0.9) continue;                                                 // a brazier holds its own coals; gate / set fires burn on the wreck itself
     logs.push({ s: [1.8 * s, 0.32 * s, 0.32 * s], p: [x, y + 0.16 * s, z], r: [0, 0.5, 0], c: 0x241510 }, { s: [1.8 * s, 0.32 * s, 0.32 * s], p: [x, y + 0.36 * s, z], r: [0, -0.7, 0], c: 0x2e1c10 });
     for (let q = 0; q < 9; q++) {
       const w = cr.range(0.07, 0.16) * s, a = cr.range(0, 6.28), d = Math.sqrt(cr.next()) * 0.42 * s;
