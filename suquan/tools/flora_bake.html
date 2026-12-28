@@ -1,4 +1,7 @@
-<!doctype html><script type="importmap">{"imports":{"three":"./vendor3/three.module.js"}}</script><canvas id="c"></canvas>
+<!doctype html>
+<!-- Bakes Poly Haven plant models (gltf/<id>/ beside this page, with alpha.png) into card photographs, leaf clusters and simplified
+     trunks: node suquan/tools/flora_bake.mjs <jobs.json> <out dir>, then flora_pack.py. Serve this page with vendor3 → vendor/three,
+     jsm/ (three's GLTFLoader) and ms.js (meshoptimizer's simplifier) on :8130. --><script type="importmap">{"imports":{"three":"./vendor3/three.module.js"}}</script><canvas id="c"></canvas>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from './jsm/loaders/GLTFLoader.js';

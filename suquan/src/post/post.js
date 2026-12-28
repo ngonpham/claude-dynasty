@@ -5,7 +5,7 @@
 //                     along surfaces
 //   atmos  → atmosRT  full res: both shades applied, then aerial perspective + backlit dust; alpha = view distance
 //   dof / bloom / rays / final as in the engine, minus palette quantisation, scan rows, colour fringe and square bokeh.
-// Native-resolution rendering (devicePixelRatio up to 2) that steps down when frames run long. A map's own post keys
+// Rendering at devicePixelRatio (up to 1.5) that steps down when frames run long. A map's own post keys
 // (def.post) apply on top of NATURAL except the ones that carry the retro look (KEEP).
 // Render-only: reads camera/focus, never touches sim state.
 import * as THREE from 'three';
@@ -338,7 +338,7 @@ export function createPost({ canvas, width, height }) {
   setLook();
 
   const q = new URLSearchParams(location.search), pinned = q.has('hq') || q.has('dpr'), MIN = 0.75;
-  let vw = width, vh = height, scale = Math.min(2, +(q.get('dpr') || globalThis.devicePixelRatio || 1));
+  let vw = width, vh = height, scale = +q.get('dpr') || Math.min(1.5, globalThis.devicePixelRatio || 1);
   function setSize(W, H) {
     vw = W; vh = H; const w = Math.round(W * scale), h = Math.round(H * scale);
     renderer.setSize(w, h, false);

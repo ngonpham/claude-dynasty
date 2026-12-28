@@ -132,3 +132,5 @@ modules for this game's versions under `suquan/src/` (same paths, same exports);
 - **Controls:** WASD move, J attack, K charge (hold to aim with the bow), Space jump, L dodge, I Musou, R recenter, Esc pause.
 - **Text:** Vietnamese everywhere with English subtitles; seals, Musou copy, banner glyphs and prologue columns in Hán.
 - **Fonts:** Playfair Display, Alegreya, Be Vietnam Pro and a Yuji Boku subset, all SIL OFL 1.1 (`suquan/fonts/OFL.txt`).
+
+**Nguồn cảnh vật:** bề mặt quét, bầu trời và cây cỏ từ [Poly Haven](https://polyhaven.com) (CC0). / Scenery scans, skies and plants: Poly Haven, CC0.

@@ -133,11 +133,18 @@ smooth (`hero/model.js`, `hero/secondary.js`). Loaded on demand under the loadin
 each body set as one instanced draw per LOD, bones in a float texture. Pure-magenta cloth in the texture is dyed with the
 army's colour. `bakeFigure` gives the reserve ranks and the fallen.
 
-**Scenery.** `suquan/tools/nature_tex.py` makes the tiling surfaces and leaf cut-outs in `suquan/src/world/tex/` from
-generated photographs. `core/voxel.js` turns the maps' box lists into rounded shapes with a surface id per vertex (a box
-may name its own `m`, `form` or `build(E)`); `world/nature.js` textures them; `world/terrain.js` draws the ground, one
-continuous rock surface and trees; `post/post.js` is the clean grade and native-resolution rendering, stepping the
-render scale down when frames run long (`?hq` or `?dpr=n` pins it).
+**Scenery.** Scanned, all CC0 from Poly Haven. `suquan/tools/pbr_tex.py` packs eighteen surfaces (albedo, normal + height)
+into two texture arrays (`world/surface.js`) and four photographed skies (`world/sky.js`, `def.sky.photo`).
+`suquan/tools/flora_bake.{html,mjs}` + `flora_pack.py` turn plant scans into simplified trunks under cards photographed from
+their own branch ends, grass strips and boulders (`world/flora.js`, `flora.data.js`, `tex/flora.*`, `tex/grass.a.webp`).
+`core/voxel.js` turns the maps' box lists into rounded shapes with a surface id per vertex (a box may name its own `m`,
+`form` or `build(E)`); `world/nature.js` textures them and splits big merged meshes into cells for culling;
+`world/terrain.js` draws the ground (packed earth, stones, turf, mud, flagstones, ash, puddles: `def.terrain.soil`, `road`,
+`puddles`, `wet`), the cliffs, forest, meadow and still water; `world/river.js` and `world/dressing.js` are forks.
+Light (`world/world.js`): the sky dome is baked into `scene.environment`; a 4096 px sun shadow follows the fight and one far
+shadow map shades the rest. `post/post.js`: ambient occlusion, the far shade, screen-space mirrors (water writes
+1 − reflectance into the scene's alpha), a clean grade; it steps the picture down when frames run long (`?hq` or `?dpr=n`
+pins it). Look at scenery alone: `/suquan/tools/scene.html?map=hoalu`, shots: `node suquan/tools/scenes.mjs <dir> hoalu:gate,low`.
 
 Checks: `node suquan/checks/imports.mjs` (every import resolves), `importmap.mjs`, `walk.mjs`.
 

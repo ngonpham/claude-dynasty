@@ -5,7 +5,7 @@
 //     the set is up and after every change to it (post.js reads it: post.far)
 //   · every map set takes its scanned surfaces as it is built (nature.js patchTree), its fallen are real bodies, its
 //     banners are smooth
-// def.light.env = strength of the sky light, def.light.hemiK = what is left of the hemisphere light.
+// def.light.env = strength of the sky light, hemiK = what is left of the hemisphere light, keyK = scales the key brazier.
 import * as THREE from 'three';
 import { createWorld as base } from 'engine/world/world.js';
 import { on } from 'engine/core/events.js';
@@ -47,7 +47,7 @@ export function createWorld(scene, post) {
   };
   scene.environment = null;
   const world = base(scene, post), load = world.load, update = world.update;
-  const hemi = scene.children.find((o) => o.isHemisphereLight), sun = scene.children.find((o) => o.isDirectionalLight && o.castShadow), near = sun.shadow;
+  const hemi = scene.children.find((o) => o.isHemisphereLight), sun = scene.children.find((o) => o.isDirectionalLight && o.castShadow), near = sun.shadow, key = scene.getObjectByName('stage-key');
   if (BIG) near.mapSize.set(4096, 4096);
   near.radius = 1.6; near.bias = -0.0004; near.normalBias = 0.025;
   const far = new THREE.DirectionalLight().shadow, up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), look = new THREE.Matrix4(), idle = new THREE.PerspectiveCamera(10, 1, 0.01, 0.02), rt = new THREE.WebGLRenderTarget(4, 4), dir = new THREE.Vector3(), mid = new THREE.Vector3();
@@ -77,6 +77,7 @@ export function createWorld(scene, post) {
   world.update = (dt, focus, game) => {
     if (post.far.low && near.mapSize.x > 2048) { near.mapSize.set(2048, 2048); near.map?.dispose(); near.map = null; }
     t += dt; WIND.value = t; update(dt, focus, game);
+    if (def.light?.keyK) key.intensity *= def.light.keyK;                       // a brazier by daylight
     floraLod(focus.x, focus.z); post.far.x = focus.x; post.far.z = focus.z;
     if (farIn >= 0 && farIn-- === 0) { const p = sun.position.clone(), q = sun.target.position.clone(); drawFar(); sun.position.copy(p); sun.target.position.copy(q); }
   };

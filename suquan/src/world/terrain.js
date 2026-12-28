@@ -125,7 +125,7 @@ function splatMaterial() {
         // how much of each: trampled earth on the road and in drifts, stony dirt elsewhere, turf, mud where damp, ash
         float wTurf = smoothstep(0.3, 0.72, vGrass + (n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.25), wMud = smoothstep(0.35, 0.8, vSoil.x + (n2 - 0.5) * 0.5) * (1.0 - 0.7 * wTurf), wBurn = smoothstep(0.3, 1.05, vSoil.y + (n2 - 0.5) * 1.1);
         float wPack = clamp(road + smoothstep(0.45, 0.62, n1), 0.0, 1.0);
-        float pM = vPave.x + uRoad * max(0.0, 1.0 - vPave.y / 3.8), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.45 + 3.1) - 0.5) * 0.75);
+        float pM = vPave.x + uRoad * max(0.0, 1.0 - vPave.y / 3.8), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.38 + 3.1) - 0.5) * 1.25 + (nzNoise(w * 1.9) - 0.5) * 0.3);
         vec4 W = vec4((1.0 - wPack), wPack, 0.0, 0.0);
         W *= 1.0 - wMud; W.z = wMud;
         Srf s0 = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), s1 = s0, s2 = s0;
@@ -155,7 +155,7 @@ function splatMaterial() {
         // rain and river: dark when damp, water standing in the hollows
         float damp = clamp(max(uWet, vSoil.x * 0.8), 0.0, 1.0), pool = uPud * 0.62 + damp * 0.2 + (fbm3(w * 0.21 + 60.0) - 0.5) * 1.1 + (0.5 - hh) * 0.35 - 0.18 * wTurf - 0.55 * (1.0 - vGn.y) * 6.0;
         float pud = smoothstep(0.46, 0.56, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
-        alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.42, max(damp * 0.6, rim * 0.8));
+        alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.55, max(damp * 0.6, rim * 0.8));
         alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, pud); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
         tn.xy *= mix(1.0, 0.4, smoothstep(9.0, 45.0, ds));
         gCav = mix(0.5 + 0.5 * smoothstep(0.0, 0.45, hh), 1.0, pud);
@@ -202,7 +202,7 @@ function groundMesh(scorch) {
     col[v * 3] = kk * (1.02 - 0.06 * rock); col[v * 3 + 1] = kk; col[v * 3 + 2] = kk * (0.97 + 0.05 * rock);
     gr[v] = grassAt(x, z) * (1 - sc) * (1 - 0.6 * rock);
     so[v * 2] = wet; so[v * 2 + 1] = Math.min(1, sc * 1.25);
-    pv[v * 2] = paveBase(x, z) - 1.5 * sc; pv[v * 2 + 1] = Math.min(12, roadD(x, z));   // scorched earth: broken paving
+    pv[v * 2] = paveBase(x, z) - 0.6 * sc; pv[v * 2 + 1] = Math.min(12, roadD(x, z));   // scorched earth: broken paving
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aGrass', new THREE.BufferAttribute(gr, 1));
