@@ -67,10 +67,9 @@ export function patchNatural(mat) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vNuv; flat varying float vNmat; varying vec3 vNp; varying vec3 vNn;
-        uniform sampler2D tNcrown, tNcrownN, tNbamboo, tNcrop; uniform float uWet, uWindT;
+        uniform sampler2D tNcrown, tNcrownN, tNbamboo, tNcrop; uniform float uWet;
         vec3 nWnrm; float nRgh; int nM; float nCav;
         ${CUT_GLSL} ${SURF_GLSL}
-        float fbmW(vec2 p) { return nzNoise(p * 1.7 + uWindT * vec2(0.35, 0.22)) * 0.09 + nzNoise(p * 5.3 - uWindT * vec2(0.5, 0.8)) * 0.03 + nzNoise(p * 13.0 + uWindT * 1.3) * 0.008; }
         // a scan laid along the prop's own uv; rot: the scan's grain runs across (planks)
         Srf nUv(int l, vec2 q, vec3 n, float k, bool rot, float amp) {
           q /= k; if (rot) q = q.yx;
@@ -93,55 +92,70 @@ export function patchNatural(mat) {
             if (m > 0.0) nWnrm = normalize(n0 * 1.1 + (T * tn.x + B * tn.y) * inversesqrt(m) * 0.75);
           } else { vec3 nT = clamp(diffuseColor.rgb / vec3(0.09, 0.16, 0.04), 0.35, 1.9); diffuseColor.rgb = nC.rgb * vec3(0.5, 0.6, 0.42) * mix(vec3(1.0), nT, 0.5); nWnrm = normalize(vNn); }   // the prop's own green, as a tint
         } else if (nM > 0) {
-          Srf s; int L = 0; float ds = length(cameraPosition - vNp);
-          if (nM == ${MAT.wood}) { s = nUv(L = ${LAYER.grain}, vNuv, nG, 1.0, false, 1.3); s.a = mix(vec3(1.0), s.a, 0.85) * (0.8 + 0.4 * nMac); }
-          else if (nM == ${MAT.plank}) { s = nUv(L = ${LAYER.plank}, vNuv, nG, 1.0, true, 1.2); s.a *= 0.8 + 0.4 * nMac; }
+          // one path for every surface: pick the scan and how it is laid, sample once (twice where a second scan breaks the
+          // first), then let each surface weather in its own way — a branch per surface with its own fetches took compilers seconds
+          int L = ${LAYER.rock}, L2 = -1; bool uvd = nM == ${MAT.wood} || nM == ${MAT.plank} || nM == ${MAT.thatch} || nM == ${MAT.tile} || nM == ${MAT.weave} || nM == ${MAT.poles} || nM == ${MAT.bark} || nM == ${MAT.canvas} || nM == ${MAT.char} || nM == ${MAT.straw}, rot = false;
+          float ds = length(cameraPosition - vNp), k = 1.0, k2 = 1.0, amp = 1.0; vec2 q = vNuv; vec3 p2 = vNp, m2 = nG;
+          if (nM == ${MAT.wood}) { L = ${LAYER.grain}; amp = 1.3; }
+          else if (nM == ${MAT.plank}) { L = ${LAYER.plank}; rot = true; amp = 1.2; }
+          else if (nM == ${MAT.char}) { L = ${LAYER.plank}; k = 0.8; rot = true; amp = 1.8; }
+          else if (nM == ${MAT.thatch}) { L = ${LAYER.thatch}; amp = 1.5; q.y += 0.03 * nzNoise(vNuv * 9.0); }
+          else if (nM == ${MAT.straw}) { L = ${LAYER.thatch}; amp = 1.4; }
+          else if (nM == ${MAT.tile}) { L = ${LAYER.tile}; amp = 1.6; }
+          else if (nM == ${MAT.weave} || nM == ${MAT.canvas}) L = ${LAYER.weave};
+          else if (nM == ${MAT.poles}) L = ${LAYER.poles};
+          else if (nM == ${MAT.bark}) { L = ${LAYER.bark}; k = 1.6; amp = 1.4; }
+          else if (nM == ${MAT.trunk}) { L = ${LAYER.bark}; k = 1.3; }
+          else if (nM == ${MAT.brick}) L = ${LAYER.brick};
+          else if (nM == ${MAT.block}) L = ${LAYER.block};
+          else if (nM == ${MAT.turf}) L = ${LAYER.turf};
+          else if (nM == ${MAT.iron}) k = 0.35;
+          else if (nM == ${MAT.earth}) { L = L2 = ${LAYER.clay}; k = 1.5; k2 = 0.93; p2 = vNp.zyx * vec3(0.83, 1.0, 0.83) + 7.3; m2 = nG.zyx; }   // two lays of the clay, no repeat
+          else if (nM == ${MAT.cliff}) { L = ${LAYER.cliff}; k = 1.9; p2 += 3.1; if (ds < 60.0) L2 = ${LAYER.rock}; }                              // big fractured beds, a weathered skin near by
+          Srf s, f = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), g = f; vec3 n2 = nG;
+          if (uvd) s = nUv(L, q, nG, k, rot, amp); else s = sTri(L, vNp, nG, k, nWnrm);
+          if (L2 >= 0) f = sTri(L2, p2, m2, k2, n2);
+          float lum = dot(s.a, vec3(0.3, 0.55, 0.15)), tn = 0.8 + 0.4 * nMac, side = abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x;
+          bool grown = nM == ${MAT.earth} || nM == ${MAT.cliff}; if (grown && nG.y > 0.2) g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz));      // turf on what lies flat
+          if (nM == ${MAT.wood}) s.a = mix(vec3(1.0), s.a, 0.85) * tn;
+          else if (nM == ${MAT.plank} || nM == ${MAT.poles} || nM == ${MAT.weave} || nM == ${MAT.brick} || nM == ${MAT.block}) s.a *= tn;
           else if (nM == ${MAT.thatch}) {
-            s = nUv(L = ${LAYER.thatch}, vNuv + vec2(0.0, 0.03) * nzNoise(vNuv * 9.0), nG, 1.0, false, 1.5);
-            float c = fract(vNuv.y / 0.98 + 0.2 * nzNoise(vec2(vNuv.x * 5.0, 3.0)) + 0.1 * nzNoise(vec2(vNuv.x * 23.0, 9.0)));                     // the courses' cut ends, shaded under
+            float c = fract(vNuv.y / 0.98 + 0.2 * nzNoise(vec2(vNuv.x * 5.0, 3.0)) + 0.1 * nzNoise(vec2(vNuv.x * 23.0, 9.0)));   // the courses' cut ends, shaded under
             s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.4) * (0.55 + 0.6 * s.h) * mix(1.06, 0.74, smoothstep(0.8, 1.0, c)) * (0.72 + 0.5 * nMac);
           }
-          else if (nM == ${MAT.tile}) { s = nUv(L = ${LAYER.tile}, vNuv, nG, 1.0, false, 1.6); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.35) * mix(0.35, 1.25, s.h) * (0.75 + 0.45 * nMac); s.a = mix(s.a, vec3(0.8, 1.1, 0.5) * 0.7, 0.45 * smoothstep(0.62, 0.8, nMac) * (1.0 - s.h)); }
-          else if (nM == ${MAT.weave}) { s = nUv(L = ${LAYER.weave}, vNuv, nG, 1.0, false, 1.0); s.a *= 0.75 + 0.45 * nMac; }
-          else if (nM == ${MAT.poles}) { s = nUv(L = ${LAYER.poles}, vNuv, nG, 1.0, false, 1.0); s.a *= 0.8 + 0.4 * nMac; }
-          else if (nM == ${MAT.trunk}) { s = sTri(L = ${LAYER.bark}, vNp, nG, 1.3, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.6); }
-          else if (nM == ${MAT.water}) {                                           // still paddy water over dark silt: the sky in it, broken by a breath of wind
-            vec2 q = vNp.xz; float e = 0.08, r0 = fbmW(q); nWnrm = normalize(vec3(r0 - fbmW(q + vec2(e, 0.0)), 1.0, r0 - fbmW(q + vec2(0.0, e))) * vec3(0.55, 1.0, 0.55)); L = ${LAYER.mud}; s = sUv(L, q, dFdx(q), dFdy(q)); s.a = mix(vec3(1.0), s.a, 0.5) * (0.6 + 0.6 * nMac); s.h = 1.0; }
+          else if (nM == ${MAT.straw}) s.a = vec3(dot(s.a, vec3(0.33))) * (0.6 + 0.6 * s.h) * tn;
+          else if (nM == ${MAT.tile}) { s.a = mix(vec3(lum), s.a, 0.35) * mix(0.35, 1.25, s.h) * tn; s.a = mix(s.a, vec3(0.56, 0.77, 0.35), 0.45 * smoothstep(0.62, 0.8, nMac) * (1.0 - s.h)); }   // moss between the tiles
+          else if (nM == ${MAT.trunk}) s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.6);
           else if (nM == ${MAT.canvas}) {                                          // sailcloth: weave close by, creases and grime
-            s = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.8); L = ${LAYER.weave}; vec2 q = vNuv; float cr = nzNoise(q * vec2(2.2, 0.7) + 5.0) * 0.6 + nzNoise(q * vec2(5.0, 1.6)) * 0.4;
-            s.a = vec3(0.72 + 0.5 * cr) * (0.8 + 0.4 * nMac) * (1.0 - 0.35 * smoothstep(0.5, 0.0, vNuv.y) * nMac); if (ds < 14.0) s.a *= 0.92 + 0.16 * (0.5 + 0.5 * sin(q.x * 900.0) * sin(q.y * 900.0)) * (1.0 - ds / 14.0);
-            nWnrm = normalize(nG + vec3(nzNoise(q * 2.4) - 0.5, 0.0, nzNoise(q * 2.4 + 9.0) - 0.5) * 0.5); }
-          else if (nM == ${MAT.char}) { s = nUv(L = ${LAYER.plank}, vNuv, nG, 0.8, true, 1.8); float ck = nzNoise(vNuv * vec2(9.0, 5.0)); s.a = vec3(0.75 + 0.5 * dot(s.a, vec3(0.33))) * mix(0.45, 1.5, smoothstep(0.35, 0.8, ck)) * (0.8 + 0.8 * smoothstep(0.62, 0.8, nMac)); }   // charred: scaled black, grey ash
-          else if (nM == ${MAT.straw}) { s = nUv(L = ${LAYER.thatch}, vNuv, nG, 1.0, false, 1.4); s.a = vec3(dot(s.a, vec3(0.33))) * (0.6 + 0.6 * s.h) * (0.75 + 0.5 * nMac); }
-          else if (nM == ${MAT.iron}) { vec3 n2; s = sTri(L = ${LAYER.rock}, vNp, nG, 0.35, n2); nWnrm = normalize(mix(nG, n2, 0.35)); s.a = mix(vec3(1.0), s.a, 0.5) * mix(vec3(1.0), vec3(1.7, 1.0, 0.6), 0.5 * smoothstep(0.5, 0.75, nMac)); }
-          else if (nM == ${MAT.bark}) { s = nUv(L = ${LAYER.bark}, vNuv, nG, 1.6, false, 1.4); }
-          else if (nM == ${MAT.brick}) { s = sTri(L = ${LAYER.brick}, vNp, nG, 1.0, nWnrm); s.a *= 0.7 + 0.55 * nMac; }
-          else if (nM == ${MAT.block}) { s = sTri(L = ${LAYER.block}, vNp, nG, 1.0, nWnrm); s.a *= 0.75 + 0.45 * nMac; }
+            float cr = nzNoise(q * vec2(2.2, 0.7) + 5.0) * 0.6 + nzNoise(q * vec2(5.0, 1.6)) * 0.4; s.h = 0.8;
+            s.a = vec3(0.72 + 0.5 * cr) * tn * (1.0 - 0.35 * smoothstep(0.5, 0.0, vNuv.y) * nMac); if (ds < 14.0) s.a *= 0.92 + 0.16 * (0.5 + 0.5 * sin(q.x * 900.0) * sin(q.y * 900.0)) * (1.0 - ds / 14.0);
+            nWnrm = normalize(nG + vec3(nzNoise(q * 2.4) - 0.5, 0.0, nzNoise(q * 2.4 + 9.0) - 0.5) * 0.5);
+          }
+          else if (nM == ${MAT.char}) { float ck = nzNoise(vNuv * vec2(9.0, 5.0)); s.a = vec3(0.75 + 0.5 * dot(s.a, vec3(0.33))) * mix(0.45, 1.5, smoothstep(0.35, 0.8, ck)) * (0.8 + 0.8 * smoothstep(0.62, 0.8, nMac)); }   // charred: scaled black, grey ash
+          else if (nM == ${MAT.iron}) { nWnrm = normalize(mix(nG, nWnrm, 0.35)); s.a = mix(vec3(1.0), s.a, 0.5) * mix(vec3(1.0), vec3(1.7, 1.0, 0.6), 0.5 * smoothstep(0.5, 0.75, nMac)); }
+          else if (nM == ${MAT.turf}) s.a = mix(vec3(lum), s.a, 0.6) * (0.7 + 0.6 * nMac);
           else if (nM == ${MAT.earth}) {
-            vec3 n2; s = sTri(L = ${LAYER.clay}, vNp, nG, 1.5, nWnrm); { Srf f = sTri(${LAYER.clay}, vNp.zyx * vec3(0.83, 1.0, 0.83) + 7.3, nG.zyx, 0.93, n2); float k = smoothstep(0.38, 0.62, nzNoise(vNp.xz * 0.31 + vNp.y * 0.5)); s.a = mix(s.a, f.a, k); s.h = mix(s.h, f.h, k); }   // two lays of the scan, no repeat
+            float kk = smoothstep(0.38, 0.62, nzNoise(vNp.xz * 0.31 + vNp.y * 0.5)); s.a = mix(s.a, f.a, kk); s.h = mix(s.h, f.h, kk);
             s.a = mix(vec3(1.0), mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.5), 0.62);
             // rammed courses a hand-span and a half high, weather streaks from the crown, damp and moss at the foot
             float cy = vNp.y / 0.42 + 0.25 * nzNoise(vNp.xz * 0.4), cr = fract(cy), up = smoothstep(0.75, 0.3, abs(nG.y));
             s.a *= mix(1.0, (0.86 + 0.28 * nzHash(vec2(floor(cy), 3.0))) * mix(0.62, 1.0, smoothstep(0.0, 0.09, min(cr, 1.0 - cr))), up);
-            s.a *= mix(1.0, 0.8 + 0.3 * nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.3, vNp.y * 0.18)), up) * (0.8 + 0.4 * nMac);
-            float tp = smoothstep(0.7, 0.93, nG.y + (s.h - 0.5) * 0.3 + (nMac - 0.5) * 0.5);                 // turf on what lies flat
-            if (tp > 0.01) { Srf g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.105, 0.03), tp); s.a = mix(s.a, g.a, tp); }
+            s.a *= mix(1.0, 0.8 + 0.3 * nzNoise(vec2(side * 2.3, vNp.y * 0.18)), up) * tn;
+            float tp = smoothstep(0.7, 0.93, nG.y + (s.h - 0.5) * 0.3 + (nMac - 0.5) * 0.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.105, 0.03), tp); s.a = mix(s.a, g.a, tp);
           }
-          else if (nM == ${MAT.turf}) { s = sTri(L = ${LAYER.turf}, vNp, nG, 1.0, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.6) * (0.7 + 0.6 * nMac); }
           else if (nM == ${MAT.cliff}) {
-            vec3 n2; s = sTri(L = ${LAYER.cliff}, vNp, nG, 1.9, nWnrm);                                       // big fractured beds…
-            if (ds < 60.0) { Srf f = sTri(${LAYER.rock}, vNp + 3.1, nG, 1.0, n2); float k = 1.0 - smoothstep(30.0, 60.0, ds); s.a *= mix(vec3(1.0), f.a, 0.6 * k); nWnrm = normalize(nWnrm + (n2 - nG) * 0.8 * k); }   // …with a weathered skin near by
+            float kk = 1.0 - smoothstep(30.0, 60.0, ds); s.a *= mix(vec3(1.0), f.a, 0.6 * kk); nWnrm = normalize(nWnrm + (n2 - nG) * 0.8 * kk);
             s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.45); s.a = pow(s.a, vec3(1.25)) * (0.55 + 0.55 * s.h);
-            float run = nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 0.9, vNp.y * 0.05)) * 0.65 + nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.7, vNp.y * 0.12)) * 0.35;
+            float run = nzNoise(vec2(side * 0.9, vNp.y * 0.05)) * 0.65 + nzNoise(vec2(side * 2.7, vNp.y * 0.12)) * 0.35;
             s.a *= mix(1.0, mix(0.42, 1.12, smoothstep(0.34, 0.62, run)), smoothstep(0.75, 0.35, abs(nG.y)));   // black algae runs down the faces
             float gr = smoothstep(0.52, 0.78, nG.y + (s.h - 0.5) * 0.35 + (nMac - 0.5) * 0.45), ms = 0.55 * smoothstep(0.5, 0.75, nMac) * smoothstep(-0.2, 0.5, nG.y) * (1.0 - gr);
-            Srf g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz));                                   // turf holds on the ledges, moss below it
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.1, 0.028), max(gr, ms)); s.a = mix(s.a, mix(g.a, vec3(1.0), 0.3) * (0.65 + 0.6 * nMac), gr);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.1, 0.028), max(gr, ms)); s.a = mix(s.a, mix(g.a, vec3(1.0), 0.3) * (0.65 + 0.6 * nMac), gr);   // turf holds on the ledges, moss below it
           }
-          else { vec3 n2; s = sTri(L = ${LAYER.rock}, vNp, nG, 1.0, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.6) * (0.75 + 0.4 * nMac); }
+          else if (nM == ${MAT.rock}) s.a = mix(vec3(lum), s.a, 0.6) * (0.75 + 0.4 * nMac);
           diffuseColor.rgb *= s.a; nCav = 0.55 + 0.45 * smoothstep(0.0, 0.5, s.h);
           nRgh = clamp(sRough[L] + 0.12 * (0.5 - s.h), 0.2, 1.0);
-          float wet = uWet * smoothstep(-0.2, 0.5, nG.y + 0.45); diffuseColor.rgb *= 1.0 - 0.38 * wet; nRgh = mix(nRgh, 0.38, wet * 0.8); if (nM == ${MAT.water}) nRgh = 0.06; if (nM == ${MAT.iron}) nRgh = 0.55;
+          float wet = uWet * smoothstep(-0.2, 0.5, nG.y + 0.45); diffuseColor.rgb *= 1.0 - 0.38 * wet; nRgh = mix(nRgh, 0.38, wet * 0.8); if (nM == ${MAT.iron}) nRgh = 0.55;
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (nRgh > 0.0) roughnessFactor = nRgh;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

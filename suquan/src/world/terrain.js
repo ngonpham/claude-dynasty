@@ -15,6 +15,14 @@ import { wrap } from 'engine/crowd/crowd.js';
 // the map being built (buildTerrain sets these first): grid, def.terrain, water half width (0: dry), column tops
 let G, X0, Z0, S, NX, NZ, T, HW, TOP;
 
+/** Distance to the route (m), from a 1 m grid filled once per map: the ground, the paving and the grass ask it ≈ 10⁶ times. */
+let RD, RX;
+function fillRoad() { RX = (NX - 1) * 2 + 1; const nz = (NZ - 1) * 2 + 1; RD = new Float32Array(RX * nz); for (let j = 0; j < nz; j++) for (let i = 0; i < RX; i++) RD[i + j * RX] = routeDist(X0 + i * S / 2, Z0 + j * S / 2); }
+function roadD(x, z) {
+  const fx = Math.min(RX - 1.001, Math.max(0, (x - X0) / S * 2)), fz = Math.min((NZ - 1) * 2 - 0.001, Math.max(0, (z - Z0) / S * 2)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = i + j * RX;
+  return (RD[k] * (1 - u) + RD[k + 1] * u) * (1 - v) + (RD[k + RX] * (1 - u) + RD[k + RX + 1] * u) * v;
+}
+
 // ---------------------------------------------------------------- cliff heights
 const COL = -1.4;                    // a node grows a column this far outside the walk edge (its face then stands ≥ 0.4 m out)
 /** Column top per grid node (m, 1 m courses), NaN where there is walkable ground / water. The rock climbs away from
@@ -66,14 +74,14 @@ export function topAt(x, z) {
 function paveBase(x, z) {
   if (waterD(x, z) < HW + 4.5) return -9;
   // noise paving only grows out of the road (bulges joined to it): far from the route it left orphan flagstone islands
-  let m = (T.road ? noise2(x * 0.07, z * 0.07, 5) * 1.3 - 0.62 : -0.62) - 1.2 * smooth(4, 9, routeDist(x, z));
+  let m = (T.road ? noise2(x * 0.07, z * 0.07, 5) * 1.3 - 0.62 : -0.62) - 1.2 * smooth(4, 9, roadD(x, z));
   if (T.pave) m += T.pave(x, z);                                             // squares, courtyards, parade grounds
   const hole = noise2(x * 0.15, z * 0.15, 8);                                // broken patches of bare dust
-  return m - Math.max(0, Math.min(1, (hole - 0.5) / 0.14)) * (T.road ? smooth(1.5, 5, routeDist(x, z)) : 1);
+  return m - Math.max(0, Math.min(1, (hole - 0.5) / 0.14)) * (T.road ? smooth(1.5, 5, roadD(x, z)) : 1);
 }
 const roadTerm = (d) => (T.road ?? 0) * Math.max(0, 1 - d / 3.8);                  // def.terrain.road: how firmly the road is paved (0: a dirt track)
 /** Paving mask 0..1: 1 = paved road / plaza, 0 = packed dirt. */
-function paveMask(x, z) { return Math.max(0, Math.min(1, paveBase(x, z) + roadTerm(routeDist(x, z)))); }
+function paveMask(x, z) { return Math.max(0, Math.min(1, paveBase(x, z) + roadTerm(roadD(x, z)))); }
 
 /**
  * Dry golden-olive grass mask 0..1 on the open ground: gone on the road and the paving, trampled into patches where
@@ -83,7 +91,7 @@ function paveMask(x, z) { return Math.max(0, Math.min(1, paveBase(x, z) + roadTe
 function grassAt(x, z) {
   const inside = G.in[node(x, z)] ?? -9;
   let g = smooth(0.2, 0.52, noise2(x * 0.05 + 13, z * 0.05 - 7, 41));
-  g *= smooth(2.5, 7.5, routeDist(x, z)) * (1 - paveMask(x, z));
+  g *= smooth(2.5, 7.5, roadD(x, z)) * (1 - paveMask(x, z));
   if (inside > 5) g *= 0.5 + 0.5 * smooth(0.42, 0.7, noise2(x * 0.11, z * 0.11, 43));   // trampled where the fight runs
   const dz = waterD(x, z);
   g = Math.max(g, (1 - smooth(HW + 3.5, HW + 10.5, dz)) * smooth(HW - 0.1, HW + 1.7, dz));   // lush banks, not in the water
@@ -194,7 +202,7 @@ function groundMesh(scorch) {
     col[v * 3] = kk * (1.02 - 0.06 * rock); col[v * 3 + 1] = kk; col[v * 3 + 2] = kk * (0.97 + 0.05 * rock);
     gr[v] = grassAt(x, z) * (1 - sc) * (1 - 0.6 * rock);
     so[v * 2] = wet; so[v * 2 + 1] = Math.min(1, sc * 1.25);
-    pv[v * 2] = paveBase(x, z) - 1.5 * sc; pv[v * 2 + 1] = Math.min(12, routeDist(x, z));   // scorched earth: broken paving
+    pv[v * 2] = paveBase(x, z) - 1.5 * sc; pv[v * 2 + 1] = Math.min(12, roadD(x, z));   // scorched earth: broken paving
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aGrass', new THREE.BufferAttribute(gr, 1));
@@ -281,7 +289,7 @@ function boulders(root) {
   const [ax0, az0, ax1, az1] = T.rubble || [G.x0 + 20, G.z0 + 20, G.x1 - 20, G.z1 - 20];
   for (let k = 0; k < 520; k++) {
     const cx = r.range(ax0, ax1), cz = r.range(az0, az1), f = G.in[node(cx, cz)];
-    if (f < 0.3 || routeDist(cx, cz) < 2.6 || waterD(cx, cz) < HW + 1.5) continue;
+    if (f < 0.3 || roadD(cx, cz) < 2.6 || waterD(cx, cz) < HW + 1.5) continue;
     for (let i = 0, n = r.int(3, 9), sp = r.range(0.5, 1.7); i < n; i++) {
       const x = cx + r.range(-sp, sp), z = cz + r.range(-sp, sp), s = r.range(0.03, 0.09) * (i ? 1 : 1.7);
       small[r.int(0, 2)].push([x, ground(x, z) + s * 0.1, z, [s * r.range(0.8, 1.4), s * r.range(0.6, 1), s], r.range(0, 6.28), tone(), 0.4]);
@@ -422,7 +430,7 @@ function mountains() {
  *  [x, z, scale]), def.terrain.scorch.n random marks over its area [x0, z0, x1, z1], and its fixed spots [x, z, s]. */
 export function buildTerrain(root, def) {
   G = TERRAIN; ({ x0: X0, z0: Z0, step: S, nx: NX, nz: NZ } = G); T = def.terrain || {}; HW = WATER ? WATER.hw : 0;
-  columns(def.pieces);
+  fillRoad(); columns(def.pieces);
   const r = makeRng(61), scorch = (def.fires || []).map(([x, z, s]) => [x, z, s]), sc = T.scorch || {};
   const [sx0, sz0, sx1, sz1] = sc.area || [G.x0, G.z0, G.x1, G.z1];
   for (let i = 0; i < (sc.n || 0); i++) scorch.push([r.range(sx0, sx1), r.range(sz0, sz1), r.range(0.5, 0.9)]);

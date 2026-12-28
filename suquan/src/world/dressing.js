@@ -8,7 +8,7 @@ import { figureGeometry, watchtower, pagoda, paperLantern, lit } from '../../../
 import { TERRAIN, ROUTE, GATES, WATER, ground, waterD, routeDist, routeNear, node } from '../../../src/world/map.js';
 import { topAt, GRASS_TIME } from '../../../src/world/terrain.js';
 import { SUN_DIR, NOISE_GLSL } from '../../../src/world/sky.js';
-import { MAT } from './nature.js';
+import { MAT, FIELDS } from './nature.js';
 import { form, lathe } from './viet.js';
 import { noise3 } from '../core/voxel.js';
 import { lensClear } from '../../../src/camera/occlusion.js';
@@ -801,7 +801,7 @@ export function buildDressing(root, def, { army, castle = null, sites = [] } = {
         const fallenMat = new THREE.MeshStandardMaterial({ map: fallenTex, emissiveMap: fallenTex, emissive: 0xffffff, emissiveIntensity: 0.12, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.95 });
         for (let i = 0, got = 0; i < n * 6 && got < n; i++) {
           const x = r.range(x0, x1), z = r.range(z0, z1), yaw = r.range(0, 6.28);
-          if (inAt(x, z) < 3 || routeDist(x, z) < 6) continue;             // off the road: a 4 m orange slab by the spawn filled the frame
+          if (inAt(x, z) < 3 || routeDist(x, z) < 6 || FIELDS.rects.some(([a, b, c, d]) => x > a - 3 && x < c + 3 && z > b - 3 && z < d + 3)) continue;             // off the road: a 4 m orange slab by the spawn filled the frame
           got++;
           const gy = ground(x, z), c = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 4.3, 3, 4), fallenMat);
           c.rotation.set(-Math.PI / 2, 0, yaw); c.position.set(x, gy + 0.06, z); c.receiveShadow = true;

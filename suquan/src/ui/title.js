@@ -335,7 +335,7 @@ export function createTitle(el, flow) {
       const cloth = new THREE.PlaneGeometry(1.15, 3.1, 4, 12);
       // low warm emissive = the low sun glowing through the cloth from behind (the camera sees its shaded face)
       const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffa060, emissiveIntensity: 0.3, side: THREE.DoubleSide,
-        roughness: 0.95, flatShading: true, alphaTest: 0.5 });
+        roughness: 0.95, alphaTest: 0.5 });
       const mesh = new THREE.Mesh(cloth, mat), pole = new THREE.Mesh(new THREE.BoxGeometry(0.09, 6.2, 0.09), new THREE.MeshStandardMaterial({ color: 0x2e1d15, roughness: 0.8 }));
       group.add(mesh, pole);
       banners.push({ c, mesh, pole, base: Float32Array.from(cloth.attributes.position.array), ph: banners.length * 1.7 });
@@ -350,12 +350,12 @@ export function createTitle(el, flow) {
     group.add(embers);
     // warm glow: the burning camp behind the pair and fires off to the sides (additive, soft, blurred further by the DoF)
     for (const [x, y, z, sx, sy, r, g2, b] of GLOWS) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: embers.material.map, color: new THREE.Color(r, g2, b), blending: THREE.AdditiveBlending,
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: embers.material.map, color: new THREE.Color(r, g2, b).multiplyScalar(0.3), blending: THREE.AdditiveBlending,   // (the photographed sky and the real field carry the light now)
         transparent: true, depthWrite: false, fog: false }));
       sp.scale.set(sx, sy, 1); sp.userData.at = [x, y, z]; glows.push(sp); group.add(sp);
     }
     for (const [x, y, z, sx, sy, r, g2, b, a] of SMOKE) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: embers.material.map, color: new THREE.Color(r, g2, b), opacity: a,
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: embers.material.map, color: new THREE.Color(r, g2, b), opacity: a * 0.22,
         transparent: true, depthWrite: false, fog: false }));
       sp.scale.set(sx, sy, 1); sp.userData.at = [x, y, z]; smoke.push(sp); group.add(sp);
     }
