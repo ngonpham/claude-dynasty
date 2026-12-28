@@ -163,7 +163,7 @@ const GFX = [['auto', 'Tự động', 'Auto'], ['high', 'Cao', 'High'], ['mid', 
 let gfx = 0;
 const setGfx = (i, save = true) => {
   gfx = (i + GFX.length) % GFX.length; const [id, zh, en] = GFX[gfx];
-  $('gfx').innerHTML = `Đồ họa: ${zh}<small>Graphics · ${en}</small>`; post.quality(id);
+  $('gfx').innerHTML = `Đồ họa: ${zh}<small>${en}</small>`; post.quality(id);
   if (save) try { localStorage.setItem('suquan-gfx', id); } catch { /* private window */ }
 };
 { let id = null; try { id = localStorage.getItem('suquan-gfx'); } catch { /* private window */ } setGfx(Math.max(0, GFX.findIndex((g) => g[0] === id)), false); }
