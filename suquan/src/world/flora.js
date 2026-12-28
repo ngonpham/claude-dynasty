@@ -99,7 +99,7 @@ export function floraLod(x, z) {
 /** Grass strips: three crossed bent quads, uv over one tile; aTile picks it per instance. */
 function stripGeometry() {
   const pos = [], uv = [], idx = [];
-  for (let q = 0; q < 3; q++) { const a = q * Math.PI / 3 + 0.2, c = Math.cos(a), s = Math.sin(a), o = pos.length / 3; for (let j = 0; j <= 2; j++) for (const i of [-1, 1]) { const t = j / 2, bend = 0.16 * t * t * (q % 2 ? 1 : -1); pos.push(c * i * 0.5 - s * bend, t, s * i * 0.5 + c * bend); uv.push((i + 1) / 2, t); } for (let j = 0; j < 2; j++) idx.push(o + j * 2, o + j * 2 + 1, o + j * 2 + 3, o + j * 2, o + j * 2 + 3, o + j * 2 + 2); }
+  for (let q = 0; q < 3; q++) { const a = q * Math.PI / 3 + 0.2, c = Math.cos(a), s = Math.sin(a), o = pos.length / 3; for (let j = 0; j <= 2; j++) for (const i of [-1, 1]) { const t = j / 2, bend = 0.3 * t * t * (q % 2 ? 1 : -1); pos.push(c * i * 0.5 - s * bend, t, s * i * 0.5 + c * bend); uv.push((i + 1) / 2, t); } for (let j = 0; j < 2; j++) idx.push(o + j * 2, o + j * 2 + 1, o + j * 2 + 3, o + j * 2, o + j * 2 + 3, o + j * 2 + 2); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 /** Blades over the ground: list [x, y, z, width, height, yaw, tile (0 green, 1 dry, 2 rice, 3 green), tint]; soil: the turf
@@ -123,10 +123,10 @@ export function meadow(root, list, soil, reach = 52) {
         float up = vG.y * 2.0, ex = abs(vG.x * 4.0 - 1.0), rt = fract(sin(floor(vG.x * 130.0) * 12.9898 + vR * 40.0) * 43758.5453);
         vec4 g = texture2D(tG, vG + vT); g.a *= smoothstep(0.0, 0.14, up - 0.1 * rt - 0.22 * smoothstep(0.35, 1.0, ex));   // feet: single blades, never a cut edge
         diffuseColor.a = cutA(g.a, vG, 1500.0); if (diffuseColor.a < 0.02) discard;
-        vec3 bl = g.rgb * mix(vec3(0.85, 0.95, 0.7), vec3(1.25, 1.12, 0.85), vR);
-        diffuseColor.rgb *= mix(uSoil, bl, smoothstep(0.05, 0.45, up)) * (0.6 + 0.26 * smoothstep(0.0, 0.7, up));`)
+        vec3 bl = g.rgb * mix(vec3(0.85, 0.95, 0.7), vec3(1.25, 1.12, 0.85), vR); bl = mix(bl, uSoil * dot(g.rgb, vec3(0.33)) * 9.0 * mix(vec3(0.9, 1.0, 0.8), vec3(1.25, 1.1, 0.9), vR), 0.55);
+        diffuseColor.rgb *= mix(uSoil * 0.8, bl, smoothstep(0.05, 0.45, up)) * (0.72 + 0.34 * smoothstep(0.0, 0.7, up));`)
       .replace('#include <normal_fragment_maps>', `normal = ${toView('normalize(vec3((vR - 0.5) * 0.5, 1.0, (fract(vR * 7.0) - 0.5) * 0.5))')};`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35; material.specularColorBlended *= 0.35;');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.3; material.specularColorBlended *= 0.3; material.specularF90 = 0.12;');
   };
   for (const l of by.values()) {
     const g = base.clone(); g.setAttribute('aTile', new THREE.InstancedBufferAttribute(Float32Array.from(l, (s) => s[6]), 1));

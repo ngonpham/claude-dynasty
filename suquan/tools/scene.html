@@ -42,7 +42,7 @@ window.S = { THREE, scene, world, post };
 world.load(map, { army: armyPair(CHAPTERS.find((m) => m.CH.map === map)?.CH.army) });
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000), focus = new THREE.Vector3();
 scene.add(cam);
-await natureReady(); world.settle?.();
+await natureReady(); 
 const game = { frame: 0, mode: 'free', hero: { x: 0, y: 0, z: 0 }, crowd: { N: 0, st: [], x: [], y: [], z: [] }, actors: { list: [] } };
 let t = 0;
 /** Focus (x, z) seen from dist m behind along yaw, h m above it. */

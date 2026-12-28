@@ -335,7 +335,7 @@ function buildSet(root, k) {
 
   // ---- rain (one instanced draw): N streaks in a 56 m box round the hero, fixed in the world as he moves
   const N = 1500, BOX = 56, TOP = 22, rain = new THREE.InstancedMesh(new THREE.BoxGeometry(0.009, 0.75, 0.009),
-    new THREE.MeshBasicMaterial({ color: 0xb8c4d4, transparent: true, opacity: 0.3, depthWrite: false }), N);
+    new THREE.MeshBasicMaterial({ color: 0xb8c4d4, transparent: true, opacity: 0.17, depthWrite: false }), N);
   rain.material.onBeforeCompile = (sh) => {                                   // no bar across the lens
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vNr;').replace('#include <fog_vertex>', '#include <fog_vertex>\nvNr = smoothstep(2.0, 7.0, -mvPosition.z);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNr;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a *= vNr;');

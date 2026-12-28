@@ -69,7 +69,7 @@ function paveBase(x, z) {
   let m = (T.road ? noise2(x * 0.07, z * 0.07, 5) * 1.3 - 0.62 : -0.62) - 1.2 * smooth(4, 9, routeDist(x, z));
   if (T.pave) m += T.pave(x, z);                                             // squares, courtyards, parade grounds
   const hole = noise2(x * 0.15, z * 0.15, 8);                                // broken patches of bare dust
-  return m - Math.max(0, Math.min(1, (hole - 0.5) / 0.14)) * 1.0;
+  return m - Math.max(0, Math.min(1, (hole - 0.5) / 0.14)) * (T.road ? smooth(1.5, 5, routeDist(x, z)) : 1);
 }
 const roadTerm = (d) => (T.road ?? 0) * Math.max(0, 1 - d / 3.8);                  // def.terrain.road: how firmly the road is paved (0: a dirt track)
 /** Paving mask 0..1: 1 = paved road / plaza, 0 = packed dirt. */
@@ -126,12 +126,14 @@ function splatMaterial() {
         if (W.z > 0.01) s2 = sVar(${LAYER.mud}, w, dx, dy, k1);
         vec3 H = vec3(s0.h, s1.h * 0.7 + 0.1, s2.h * 0.8), Q = W.xyz * (0.25 + H); float top = max(Q.x, max(Q.y, Q.z)); Q = max(Q - top + 0.16, 0.0); Q /= Q.x + Q.y + Q.z;
         float tone = 0.72 + 0.56 * n1;
-        vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z; vec3 tn = s0.n * Q.x + s1.n * vec3(1.4, 1.4, 1.0) * Q.y + s2.n * Q.z; float hh = dot(H, Q);
+        vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z; vec3 tn = s0.n * Q.x + s1.n * Q.y + s2.n * Q.z; float hh = dot(H, Q);
         gR = 0.9 * Q.x + 0.94 * Q.y + 0.7 * Q.z;
+        // a dirt road: twin ruts pressed by the carts, a crown of loose stones between them, scuffed verges
+        float rut = (1.0 - smoothstep(0.06, 0.34, abs(vPave.y - 0.95 + (n2 - 0.5) * 0.7))) * smoothstep(0.25, 0.5, nzNoise(w * 0.11 + 5.0)) * (uRoad > 0.0 ? 0.0 : 1.0); alb *= 1.0 - 0.17 * rut * (0.4 + 1.2 * n2); hh -= 0.3 * rut;
         if (wBurn > 0.01) { Srf b = sVar(${LAYER.burnt}, w, dx, dy, k2); float q = 0.88 * smoothstep(0.1, 0.9, wBurn + (b.h - 0.5) * 0.6); alb = mix(alb, b.a * vec3(0.062, 0.055, 0.05), q); tn = mix(tn, b.n, q); gR = mix(gR, 0.95, q); }
         if (wTurf > 0.01) {
           Srf g = sVar(${LAYER.turf}, w, dx, dy, k1); float q = smoothstep(0.32, 0.68, wTurf + (g.h - hh) * 0.35);
-          vec3 gc = mix(vec3(dot(g.a, L3)), g.a, 0.55) * c_turf * mix(vec3(0.78, 0.9, 0.72), vec3(1.3, 1.15, 0.8), smoothstep(0.3, 0.75, n3 * 0.6 + n2 * 0.4));
+          vec3 gc = mix(vec3(dot(g.a, L3)), g.a, 0.55) * c_turf * 0.8 * mix(vec3(0.78, 0.9, 0.72), vec3(1.3, 1.15, 0.8), smoothstep(0.3, 0.75, n3 * 0.6 + n2 * 0.4));
           alb = mix(alb, gc, q); tn = mix(tn, g.n, q); gR = mix(gR, 0.92, q); hh = mix(hh, g.h, q);
         }
         // flagstones: whole stones show through the sand along a broken edge, joints filled with earth and a little moss
@@ -152,7 +154,7 @@ function splatMaterial() {
         gNrm = normalize(vec3(vGn.x * (1.0 - pud) + tn.x, vGn.y * max(tn.z, 0.3), vGn.z * (1.0 - pud) - tn.y));
         diffuseColor.rgb = alb;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gCav * (1.0 - 0.5 * gMir); material.specularColorBlended *= gCav * (1.0 - 0.5 * gMir);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gCav * (1.0 - 0.5 * gMir); material.specularColorBlended *= gCav * (1.0 - 0.5 * gMir); material.specularF90 *= 1.0 - 0.8 * smoothstep(0.3, 0.85, roughnessFactor);')
       .replace('#include <normal_fragment_maps>', `normal = ${toView('gNrm')};`)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gCav; reflectedLight.indirectSpecular *= gCav;')
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
@@ -246,17 +248,17 @@ const turfHex = () => T.soil?.turf ?? SOIL.turf;
  *  edges, taller and drier toward the walls and the banks, with ferns, weeds and shrubs off the fight. Never on the road,
  *  in the rock or the water. */
 function greens(root) {
-  const r = makeRng(404), blades = [], bushes = [], x1 = X0 + (NX - 1) * S - 3, z1 = Z0 + (NZ - 1) * S - 3, wild = T.wild ?? 0.35, STEP = 0.62;
+  const r = makeRng(404), blades = [], bushes = [], x1 = X0 + (NX - 1) * S - 3, z1 = Z0 + (NZ - 1) * S - 3, wild = T.wild ?? 0.35, STEP = 0.5;
   for (let z = Z0 + 3; z < z1; z += STEP) for (let x = X0 + 3; x < x1; x += STEP) {
     const px = x + (r.next() - 0.5) * STEP * 1.5, pz = z + (r.next() - 0.5) * STEP * 1.5, k = node(px, pz), q = r.next(), inn = G.in[k];
     if (FIELDS.rects.some(([a, b, c, d]) => px > a - 0.4 && px < c + 0.4 && pz > b - 0.4 && pz < d + 0.4)) continue;
     if (inn < -7 || waterD(px, pz) < HW + 0.2 || (TOP[k] > G.h[k] && inn < -1)) continue;
     const g = grassAt(px, pz), d = smooth(0.3, 0.72, g + (noise2(px * 0.7, pz * 0.7, 21) - 0.5) * 0.4);
-    if (q > d * 0.95) continue;
+    if (q > d * 0.95 || d < 0.16) continue;
     const edge = smooth(4, -1, inn), tall = Math.max(edge, 1 - smooth(HW + 1, HW + 7, waterD(px, pz))), dry = r.next() < wild + 0.25 * tall;
     const h = (0.2 + 0.2 * d + 0.34 * tall * r.next()) * r.range(0.8, 1.25), v = r.range(0.85, 1.12), y = ground(px, pz) - 0.03;
-    blades.push([px, y, pz, r.range(0.75, 1.15), dry ? h * 1.25 : h, r.range(0, 6.28), dry ? 1 : r.next() < 0.5 ? 0 : 3, new THREE.Color(v, v, v * 0.96)]);
-    if (tall > 0.5 && r.next() < 0.035) bushes.push([px, y - 0.05, pz, r.range(0.5, 1.3), r.range(0, 6.28), new THREE.Color(0.55, 0.68, 0.42).multiplyScalar(r.range(0.8, 1.2))]);
+    blades.push([px, y, pz, r.range(0.5, 0.85), dry ? h * 1.25 : h, r.range(0, 6.28), dry ? 1 : r.next() < 0.5 ? 0 : 3, new THREE.Color(v, v, v * 0.96)]);
+    if (tall > 0.5 && r.next() < 0.035) bushes.push([px, y - 0.05, pz, r.range(0.5, 1.3), r.range(0, 6.28), new THREE.Color(0.34, 0.46, 0.24).multiplyScalar(r.range(0.8, 1.2))]);
   }
   meadow(root, blades, turfHex());
   const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], bushes, { hide: 90 });
@@ -336,7 +338,7 @@ function forest(root) {
     if (!rockTop) continue;
     const q = hash01(i, j, 23), n = noise2(x * 0.06, z * 0.06, 31), y = topAt(x, z), sh = leaf.clone().multiplyScalar(0.95 + 0.5 * hash01(i, j, 8)); sh.r *= 0.88 + 0.3 * hash01(i, j, 9); sh.b *= 0.72; sh.g *= 1.08;
     if (q < 0.05 + 0.13 * smooth(0.35, 0.7, n) + 0.04 * smooth(pz0, pz1, z)) (hash01(i, j, 27) < 0.72 ? a : b).push([x, y - 0.3, z, (hash01(i, j, 27) < 0.72 ? 1.5 : 2.1) * (0.8 + hash01(i, j, 26) * 0.75), hash01(i, j, 3) * 6.28, sh, 0.06]);
-    else if (q > 0.72) u.push([x, y - 0.15, z, r.range(1.1, 2.6), r.range(0, 6.28), new THREE.Color(0.5, 0.64, 0.38).multiply(leaf).multiplyScalar(r.range(0.7, 1.15))]);
+    else if (q > 0.72) u.push([x, y - 0.15, z, r.range(1.1, 2.6), r.range(0, 6.28), new THREE.Color(0.32, 0.44, 0.22).multiply(leaf).multiplyScalar(r.range(0.7, 1.15))]);
   }
   scatter(root, 'pines', [treeGeometry('small', 0), treeGeometry('small', 1)], a); scatter(root, 'pines', [treeGeometry('isle', 0), treeGeometry('isle', 1)], b);
   const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], u, { hide: 170 });

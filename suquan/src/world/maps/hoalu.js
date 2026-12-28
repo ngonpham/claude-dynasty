@@ -28,6 +28,7 @@ import { boxesGeometry, shade } from '../../../../src/core/voxel.js';
 import { lit } from '../../../../src/world/castle.js';
 import { GATES } from '../../../../src/world/map.js';
 import * as V from '../viet.js';
+import { MAT } from '../nature.js';
 
 const RIVER_Z = -104, RHW = 5.5;                    // Sào Khê: centre at the bridge, deep half width
 const WALL_Z = -37, WALL_D = 10, WALL_H = 7;        // the rampart: centre line, thickness (faces at -42 / -32), height
@@ -116,7 +117,7 @@ export default {
   // key: the brazier by the citadel's court (the select officer's warm key); fill: the kings' pavilion faces the hero
   // with the sun behind it — a warm fill eases in on the royal approach
   light: { hemi: [0xbccce4, 0x8a8058, 2.3], sun: [0xffe6c6, 3.7], rim: [0xffc890, 1.3], dir: [0.62, 0.52, 0.58], fire: 0xff9a4a, key: [-9, -142], fill: [150, 182, 1.2] },
-  post: { exposure: 1.16, inscatter: [0.006, 0.004, 0.002], hazeMax: 0.03, sat: 1.18, rays: 1.0, rayTint: [1.0, 0.84, 0.58], bloom: 0.6, highTint: [1.1, 1.02, 0.84], shadowTint: [0.8, 0.94, 1.2] },
+  post: { exposure: 1.16, inscatter: [0.006, 0.004, 0.002], hazeMax: 0.03, natural: { tmContrast: 2.08 }, sat: 1.18, rays: 1.0, rayTint: [1.0, 0.84, 0.58], bloom: 0.6, highTint: [1.1, 1.02, 0.84], shadowTint: [0.8, 0.94, 1.2] },
   castle: null,
   terrain: {
     soil: { packed: 0x94826c, stony: 0x786754, turf: 0x566430, pave: 0x79756c }, puddles: 0.05, road: 1.7,
@@ -246,7 +247,7 @@ export default {
     // behind the line: tents, the hostage mound and its rope-men (the pole itself: build)
     for (let x = -56; x <= 56; x += 9) if (Math.abs(x) > 18) k.tent(x + r.range(-1.5, 1.5), 70 + r.range(-2, 2), r.range(-0.2, 0.2), r.chance(0.5) ? 0xa88a3a : 0x3a3228, 4.6, 5.4);
     { const [px, pz] = POLE, gy = k.ground(px, pz);
-      for (let i = 0; i < 4; i++) props.push({ s: [5.8 - i * 1.1, 0.4, 5.8 - i * 1.1], p: [px, gy + 0.2 + i * 0.38, pz], r: [0, i * 0.3, 0], c: sh(0x7a6044, 0.9 + i * 0.04) });
+      props.push({ s: [1, 1, 1], p: [px, gy - 0.1, pz], ...V.form(0x7a6448, (E) => V.lathe(E, [[3.4, 0], [3.0, 0.35], [2.5, 0.8], [2.0, 1.25], [1.5, 1.6], [0.02, 1.68]], 26, (j) => 0.9 + 0.03 * j), MAT.earth) });   // the mound
       const men = [];
       for (const [dx, dz, yaw] of [[-2.6, 1.8, 1.9], [2.4, 2.2, -2.0], [-1.8, -2.6, 0.5], [2.6, -2.2, -0.6]]) men.push({ x: px + dx, y: gy + 0.3, z: pz + dz, yaw, ph: r.range(0, 6.28) });
       k.troops('foe', men);

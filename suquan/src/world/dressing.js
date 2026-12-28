@@ -727,7 +727,11 @@ export function buildDressing(root, def, { army, castle = null, sites = [] } = {
         const tilt = r.range(0.2, 0.5), dir = r.range(-0.4, 0.4) + 2.5;
         for (let q = 0, N = r.int(5, 12); q < N; q++) {
           const x = cx + r.range(-1.6, 1.6), z = cz + r.range(-1.6, 1.6), gy = ground(x, z);
-          props.push({ s: [0.035, 0.85, 0.035], p: [x, gy + 0.3, z], r: [tilt, dir, 0], c: 0x4a3524 }, { s: [0.09, 0.14, 0.02], p: [x + Math.sin(dir) * Math.sin(tilt) * 0.4, gy + 0.3 + Math.cos(tilt) * 0.4, z + Math.cos(dir) * Math.sin(tilt) * 0.4], r: [tilt, dir, 0], c: 0xd8cfc0 });
+          props.push({ s: [1, 1, 1], p: [x, gy, z], r: [0, dir, 0], ...form(0x6a5038, (E) => {                       // one arrow, driven in at a slant: shaft, three feather vanes, a nock
+            const st = Math.sin(tilt), ct = Math.cos(tilt), P = (l, a, r) => [Math.cos(a) * r, l * ct + Math.sin(a) * r * st, l * st - Math.sin(a) * r * ct];
+            E.sheet(5, 1, (u, v) => P(-0.08 + 0.8 * v, u * 6.2832, 0.008)); E.color(0xcfc6b4); E.m = MAT.plain;
+            for (let f = 0; f < 3; f++) { const a = f * 2.094 + q; E.sheet(1, 3, (u, v) => P(0.52 + 0.17 * v, a, 0.007 + 0.028 * u * Math.sin(Math.PI * (0.12 + 0.8 * v)))); }
+          }, MAT.wood) });
         }
       }
     },

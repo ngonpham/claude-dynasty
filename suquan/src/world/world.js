@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { createWorld as base } from 'engine/world/world.js';
 import { on } from 'engine/core/events.js';
-import { patchTree, cells, startScans, WIND, WET } from './nature.js';
+import { patchTree, cells, startScans, natureReady, WIND, WET } from './nature.js';
 import { bakeInto } from '../crowd/view.js';
 import { createSky, photo } from './sky.js';
 import { floraLod } from './flora.js';
@@ -24,7 +24,7 @@ const BIG = typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)'
 export function createWorld(scene, post) {
   const R = post.renderer, pmrem = new THREE.PMREMGenerator(R);
   startScans(R);
-  let root = null, env = null, def = null, farIn = -1, envIn = -1, t = 0;
+  let root = null, env = null, def = null, farIn = -1, t = 0;
   /** Bake the current dome (with a flat ground of the map's colour under it) into the environment light. */
   const bakeEnv = () => {
     const s = new THREE.Scene(), sky = createSky(), hz = def?.light?.ground ?? 0x4a4030;
@@ -70,11 +70,10 @@ export function createWorld(scene, post) {
     def = MAPS[id] || MAPS[HOME]; const L = def.light || {};
     if (photo()) { hemi.intensity *= L.hemiK ?? 0.2; scene.environmentIntensity = L.env ?? 0.42; }
     WET.value = def.terrain?.wet ?? 0; if (L.shade) post.far.shade.set(...L.shade);
-    post.far.shadow = null; envIn = 0; bakeEnv();
+    post.far.shadow = null; bakeEnv();
+    const mine = root; natureReady().then(() => { if (mine === root) { bakeEnv(); farIn = 1; } });       // again from the real pictures
   };
   world.load = (id = HOME, ...a) => { const was = root; load(id, ...a); dress(); if (root !== was) tune(id); };
-  /** main.js, once every image is in: bake the light and the far shade from the real pictures. */
-  world.settle = () => { bakeEnv(); farIn = 0; };
   world.update = (dt, focus, game) => {
     if (post.far.low && near.mapSize.x > 2048) { near.mapSize.set(2048, 2048); near.map?.dispose(); near.map = null; }
     t += dt; WIND.value = t; update(dt, focus, game);

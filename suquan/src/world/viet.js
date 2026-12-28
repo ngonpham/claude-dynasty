@@ -177,7 +177,7 @@ export function reedFlags(k, x, z, { n = 14, r = 1.6 } = {}) {
 // ---------------------------------------------------------------- houses
 /** Hipped roof over a w × d eave rectangle at y, ridge h above it; four curved slopes (sag > 1: concave), each
  *  mapped along its fall; lift raises the corners; t = eave thickness. ridge = [x, z] half lengths. */
-function hipRoof(L, w, d, y, h, ridge, c, m, { sag = 1.15, lift = 0, t = 0.25, n = 8 } = {}) {
+export function hipRoof(L, w, d, y, h, ridge, c, m, { sag = 1.15, lift = 0, t = 0.25, n = 8 } = {}) {
   const [rx, rz] = ridge, W = w / 2, D = d / 2;
   L(0, y, 0, [1, 1, 1], form(c, (E) => {
     for (const s of [0, 1, 2, 3]) {
@@ -196,7 +196,7 @@ function hipRoof(L, w, d, y, h, ridge, c, m, { sag = 1.15, lift = 0, t = 0.25, n
   }, m));
 }
 /** Hipped roof of straw thatch: soft bulging slopes, combed courses, a bound ridge roll along local z. */
-function thatch(L, w, d, y, h, col = 0xb39a5c) {
+export function thatch(L, w, d, y, h, col = 0xb39a5c) {
   hipRoof(L, w, d, y, h, [w * 0.03, d * 0.24], col, MAT.thatch, { sag: 0.92, t: 0.3 });
   L(0, y + h - 0.02, 0, [0.42, 0.42, d * 0.52], { c: shade(col, 0.75), m: MAT.thatch });
 }

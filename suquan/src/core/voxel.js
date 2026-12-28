@@ -123,7 +123,9 @@ export function boxesGeometry(boxes) {
   const E = emitter();
   // vfx.js clumpGeometry (its KO / impact debris: seven half-cubes with their shared faces skipped) → one broken shard
   if (boxes.length === 7 && boxes.every((b) => b.skip && b.s[0] === 0.5 && b.c.isColor)) boxes = [{ s: [1, 1, 1], p: [0, 0, 0], c: 0xe6e6e6, build(e) { e.m = MAT.plain; e.blob(0, 0, 0, 0.55, 0.26, 0.42, { q: 1.5, rough: 0.45, nu: 7, nv: 4 }); } }];
+  const spans = [];                                                            // vertices each box became (userData.spans: per-box attributes)
   boxes.forEach((bx, n) => {
+    spans.push(E.mat.length);
     if (bx.c?.c !== undefined) bx = { ...bx, ...bx.c };                       // { c, m, form, build } passed in a colour slot
     const [w, h, d] = bx.s, [lo, md, hi] = [...bx.s].sort((a, b) => a - b), green = isGreen(bx.c), ax = hi === w ? 0 : hi === h ? 1 : 2;
     _q.setFromEuler(_e.set(...(bx.r || [0, 0, 0]))); _m.compose(new THREE.Vector3(...bx.p), _q, ONE);
@@ -156,7 +158,7 @@ export function boxesGeometry(boxes) {
   });
   const g = new THREE.BufferGeometry(), f = (k, a, n) => g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   f('position', E.pos, 3); f('normal', E.nor, 3); f('color', E.col, 3); f('uv', E.uv, 2); f('aMat', E.mat, 1);
-  g.setIndex(E.idx); g.userData.cut = E.cut;
+  g.setIndex(E.idx); g.userData.cut = E.cut; g.userData.spans = spans.map((v, i) => (spans[i + 1] ?? E.mat.length) - v);
   g.computeBoundingSphere(); g.computeBoundingBox();
   return g;
 }

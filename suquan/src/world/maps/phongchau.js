@@ -31,8 +31,9 @@ import { WIND } from '../../../../src/world/dressing.js';
 import { boxesGeometry, shade } from '../../../../src/core/voxel.js';
 import { GATES } from '../../../../src/world/map.js';
 import { figureGeometry, lit } from '../../../../src/world/castle.js';
+import { MAT } from '../nature.js';
 import { bamboo, bambooHedge, bambooFence, reedFlags, stiltHouse, hut, banyan, areca, paddy, boat, bronzeDrum, rampart,
-  templeGate, shrine, haystack, teaBushes, broadleaf, bambooTorch, dongSonHouse, localQ } from '../viet.js';
+  templeGate, shrine, haystack, teaBushes, broadleaf, bambooTorch, dongSonHouse, localQ, thatch, hipRoof, tileRoof } from '../viet.js';
 
 const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const WY = -0.2, HWW = 20;                                                         // river surface, deep half width
@@ -329,12 +330,11 @@ function gatehouse(k, x, z, hw, mat) {
     const cx = sx * (hw + 2.4);
     for (const px of [-1.6, 1.6]) for (const pz of [-1.6, 1.6]) L(cx + px, 5, pz, [0.42, 10, 0.42], WOOD);
     L(cx, 5.8, 0, [4, 0.3, 4], DARK); L(cx, 7.4, -1.9, [4, 1.2, 0.18], 0x5a4030);
-    for (let i = 0; i < 4; i++) L(cx, 9.9 + i * 0.45, 0, [4.8 - i * 1.1, 0.46, 4.8 - i * 0.8], shade(0x7a6640, 1 - i * 0.06));   // thatched cap
+    thatch((lx, ly, lz, s, c, r) => L(cx + lx, ly, lz, s, c, r), 5.4, 5.4, 9.7, 2.3, 0x8a7650);                        // thatched cap
   }
   L(0, 7.3, 0, [2 * hw + 6.6, 0.5, 2.6], DARK);                                     // the bridge deck over the gap
   L(0, 8.3, -1.2, [2 * hw + 6.6, 1.5, 0.16], 0x5a4030);
-  for (let i = 0; i < 4; i++) L(0, 9.3 + i * 0.4, 0, [2 * hw + 7.4 - i * 0.4, 0.42, 3.6 - i * 0.75], shade(0x80683e, 1 - i * 0.05));
-  for (const sx of [-1, 1]) L(sx * (hw + 4.6), 11, 0, [0.3, 0.3, 2.2], 0x4a3220, [0, 0, sx * 0.6]);   // upswept ridge ends
+  hipRoof(L, 2 * hw + 4, 4.2, 9.0, 1.6, [hw + 0.6, 0.06], 0x8a7650, MAT.thatch, { sag: 0.95, t: 0.28 });
   k.cloth(mat, 3, 4.6, 'drape', x - 1.5, gy + 8.9, z - 1.35, Math.PI);
 }
 
@@ -342,19 +342,16 @@ function gatehouse(k, x, z, hw, mat) {
  *  with upswept ridge ends; lanterns under the eaves. Faces −Z (toward the tam quan). */
 function shrineHall(k, x, z) {
   const gy = k.ground(x, z - 6), L = localQ(k.props, x, gy, z, Math.PI), RED = 0x8a2418, TILE = 0x3a302c;
-  L(0, 0.6, 0, [18, 1.2, 11], 0x6a6258);
+  L(0, 0.6, 0, [18, 1.2, 11], { m: MAT.block, c: 0x6a6258 });
   for (let q = 0; q < 3; q++) L(0, 0.2 + q * 0.2, 6 + q * -0.45 + 0.9, [7, 0.4 + q * 0.4, 1.2], shade(0x5e564e, 1 + q * 0.04));   // steps (local +z = world −z)
   for (const cx of [-6, -2, 2, 6]) for (const cz of [-3.5, 3.5]) L(cx, 3.4, cz, [0.6, 4.4, 0.6], RED);
   L(0, 3.0, -3.2, [13, 3.6, 0.3], 0x4a3020); for (const sx of [-1, 1]) L(sx * 6.4, 3.0, 0, [0.3, 3.6, 6.6], 0x4a3020);
   L(0, 2.8, 3.55, [3, 3.0, 0.1], 0x1a120c);                                         // the open front bay, dark within
   const roof = (y, w, d, h) => {
-    for (let i = 0; i < 4; i++) L(0, y + h * i / 4 + h / 8, 0, [w * (1 - i * 0.18), h / 4 + 0.04, d * (1 - i * 0.22)], shade(TILE, 1 - i * 0.06));
-    L(0, y + h + 0.2, 0, [w * 0.42, 0.36, 0.5], shade(TILE, 0.8));
-    for (const sx of [-1, 1]) L(sx * w * 0.22, y + h + 0.6, 0, [0.36, 0.8, 0.36], 0x5a4a40, [0, 0, -sx * 0.6]);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) L(sx * w * 0.5, y + 0.3, sz * d * 0.5, [0.36, 0.6, 0.36], shade(TILE, 0.85), [sz * 0.5, 0, -sx * 0.5]);
+    tileRoof(L, w, d, y, h, TILE);
   };
-  roof(5.6, 16, 10.5, 1.6); roof(7.6, 9.5, 6.5, 1.6);
-  L(0, 7.1, 0, [8.6, 1.0, 5.6], 0x4a3020);
+  roof(5.6, 17, 11.5, 2.4); roof(8.0, 10, 7, 2.2);
+  L(0, 7.4, 0, [8.2, 1.3, 5.2], 0x4a3020);
   L(0, 5.0, 4.2, [3.4, 0.9, 0.1], 0x2a1a10);                                         // name board
   for (const lx of [-4.5, -1.5, 1.5, 4.5]) k.lantern(x + lx, gy + 5.0, z - 5.4, 1.0);
 }
@@ -364,7 +361,7 @@ function shrineHall(k, x, z) {
 // burns away in holes with a glowing rim); uB[group] (0 … 1) is that group's burn, written by update()
 const burnGeometry = (boxes) => {
   const g = boxesGeometry(boxes), a = [];
-  for (const b of boxes) for (let n = (6 - (b.skip?.length || 0)) * 4; n--;) a.push(b.b);
+  boxes.forEach((b, i) => { for (let n = g.userData.spans[i]; n--;) a.push(b.b); });
   g.setAttribute('aB', new THREE.Float32BufferAttribute(a, 1));
   return g;
 };
@@ -460,7 +457,7 @@ function buildSet(root, k) {
     for (const lz of [-2.6, 0, 2.6]) RL(sx * 1.5, 2.5, lz, [0.28, 3.0, 0.28], WOOD);                             // uprights
   }
   RL(0, 4.0, 0, [3.4, 0.3, 6.6], WOOD);
-  for (let i = 0; i < 4; i++) RL(0, 4.3 + i * 0.32, 0, [4.0 - i * 0.85, 0.34, 7.0], shade(0x7a6640, 1 - i * 0.06));   // hide-and-thatch roof
+  thatch(RL, 4.4, 7.2, 4.15, 1.4, 0x8a7650);                                                                    // hide-and-thatch roof
   for (const sx of [-1, 1]) RL(sx * 1.6, 1.4, -3.6, [0.16, 0.16, 1.4], WOOD);                                  // push bars
   const frame = new THREE.Mesh(boxesGeometry(rb), lit());
   frame.castShadow = true; ram.add(frame);

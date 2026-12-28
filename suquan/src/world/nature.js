@@ -10,13 +10,11 @@ export const MAT = { plain: 0, wood: 1, rock: 2, leaf: 3, bamboo: 4, thatch: 5, 
 /** What the dressing tells the ground crew (world.js plants after the set is up): paddies [x0, z0, x1, z1], water sheets [x, y, z, w, d]. */
 export const FIELDS = { rects: [], water: [] };
 
-const DOM = typeof document !== 'undefined', manager = new THREE.LoadingManager();
-let done; const all = new Promise((r) => { done = r; });
-manager.onLoad = done;
+const DOM = typeof document !== 'undefined', pending = new Set();
 /** An image under world/tex, counted by natureReady(). */
 export const texture = (file, srgb = true) => {
   if (!DOM) return new THREE.Texture();                                        // node checks import the maps without a page
-  const t = new THREE.TextureLoader(manager).load(new URL(`./tex/${file}`, import.meta.url).href);
+  let t; const p = new Promise((r) => { t = new THREE.TextureLoader().load(new URL(`./tex/${file}`, import.meta.url).href, r, undefined, r); }); pending.add(p); p.then(() => pending.delete(p));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8;
   return t;
 };
@@ -27,8 +25,8 @@ export const grassTex = { value: TEX.crop };
 let scans = null;
 /** Start the surface scans (world.js: once the renderer is up). */
 export const startScans = (renderer) => (scans = loadSurfaces(renderer));
-/** Resolves once every image is in (or after 20 s: the game never waits longer for scenery). */
-export const natureReady = () => (DOM ? Promise.race([Promise.all([all, scans]), new Promise((r) => setTimeout(r, 20000))]) : Promise.resolve());
+/** Resolves once every image asked for so far is in (or after 20 s: the game never waits longer for scenery). */
+export const natureReady = () => (DOM ? Promise.race([Promise.all([...pending, scans]), new Promise((r) => setTimeout(r, 20000))]) : Promise.resolve());
 
 const U = { tNcrownN: crownN, ...Object.fromEntries(Object.entries(TEX).map(([k, value]) => ['tN' + k, { value }])), ...SURF };
 /** Wind clock and rain (0 dry … 1 soaked) of the current map. */
@@ -147,9 +145,9 @@ export function patchNatural(mat) {
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (nRgh > 0.0) roughnessFactor = nRgh;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (nM > 0) normal = ${toView('nWnrm')};`)
+        if (nM > 0) { normal = ${toView('nWnrm')}; vec3 nV = normalize(vViewPosition); float nd = dot(normal, nV); if (nd < 0.05) normal = normalize(normal + nV * (0.05 - nd)); }   // never turned from the eye: no false sheen`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        { float nS = ${FOLIAGE} ? 0.25 : nM == 0 ? 1.0 : nCav; material.specularColor *= nS; material.specularColorBlended *= nS; }`)
+        { float nS = ${FOLIAGE} ? 0.12 : nM == 0 ? 1.0 : nCav; material.specularColor *= nS; material.specularColorBlended *= nS; if ${FOLIAGE} material.specularF90 = 0.06; else if (nM > 0) material.specularF90 *= 1.0 - 0.75 * smoothstep(0.35, 0.9, nRgh); }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif (nM > 0) { reflectedLight.indirectDiffuse *= nCav; reflectedLight.indirectSpecular *= nCav; }')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if ${FOLIAGE} totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.06, 0.02);   // light through the leaves`);
@@ -171,7 +169,7 @@ function depthMaterial() {
       .replace('#include <map_fragment>', `#include <map_fragment>
         int nM = int(vNmat + 0.5); vec4 nC = vec4(1.0);
         ${CUT}
-        if (nC.a < 0.42) discard;`);
+        if (nC.a < 0.42 || nM == ${MAT.crop}) discard;`);                      // (a crop's rows would lie on it as slabs of shade)
   };
   return depth;
 }

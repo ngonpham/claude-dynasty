@@ -29,6 +29,7 @@ import { FIELDS } from '../nature.js';
 import { lit } from '../../../../src/world/castle.js';
 import { GATES } from '../../../../src/world/map.js';
 import {
+  bank, thatch,
   bambooScreen, villageGate, earthWall, stakes, granary, longHall, gateTower, jetty, buffalo, banana, fishTrap,
   stiltHouse, hut, banyan, areca, paddy, boat, bronzeDrum, rampart, shrine, haystack, reedFlags, bambooFence,
 } from '../viet.js';
@@ -117,7 +118,7 @@ export default {
   light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffc194, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
   castle: null,
   terrain: {
-    soil: { packed: 0x7f7262, stony: 0x665a4c, turf: 0x57602e }, puddles: 0.2, wet: 0.12,
+    soil: { packed: 0x7f7262, stony: 0x665a4c, turf: 0x57602e }, puddles: 0.1, wet: 0.12,
     pave: () => -2,                                                          // country lanes and beaten earth
     bare: (x, z) => (z > 20 && z < 112 && Math.abs(x) < 50) || (z > -186 && z < -150 && Math.abs(x) < 26) || (z > 112 && z < 147 && Math.abs(x) < 14) || (z > 144 && z < 194 && Math.abs(x) < 15),
     rock: () => -9,                                                            // no bare rock: earth and grass
@@ -182,7 +183,7 @@ export default {
     k.burn(-3, DIKE_Z - 0.4, 1.0, 'dike'); k.burn(3.5, DIKE_Z + 0.2, 0.9, 'dike');
     for (const sx of [-1, 1]) {
       const x = sx * 34;
-      for (let q = 0; q < 3; q++) props.push({ s: [14 - q * 1.6, 0.8, 7.4 - q * 0.8], p: [x, k.ground(x, -46) + 0.4 + q * 0.8, -45.6], c: sh(0x7a5c3e, 1 - q * 0.05) });
+      bank(k, [x - 7, -45.6], [x + 7, -45.6], 2.35, 8.2, 6.2, 0x7f6244);
       bambooFence(k, [[x - 6.6, -42.4], [x - 6.6, -49], [x + 6.6, -49], [x + 6.6, -42.4]], { h: 2.2 });
       k.tower(x + sx * 3, -45.6, 7, 1.3);
       k.standard(x - sx * 4, -47, 1.1, huucong, 8.5, [x, -60]);
@@ -322,7 +323,7 @@ export default {
       ram.push({ s: [0.3, 3.2, 0.3], p: [sx * 1.4, 1.8, sz * 2.4], c: 0x4a3020 }, { s: [0.3, 1.2, 1.2], p: [sx * 1.6, 0.6, sz * 2.4], c: 0x3a2618 });
     }
     for (const sx of [-1, 1]) ram.push({ s: [0.24, 0.24, 5.4], p: [sx * 1.4, 3.3, 0], c: 0x3a2618 });
-    for (let q = 0; q < 4; q++) ram.push({ s: [3.6 - q * 0.6, 0.3, 6], p: [0, 3.5 + q * 0.3, 0], c: shade(0x9a8250, 1 - q * 0.05) });
+    thatch((lx, ly, lz, s, c, r = [0, 0, 0]) => ram.push({ s, p: [lx, ly, lz], r, c }), 4.2, 6.4, 3.4, 1.4, 0x9a8250);
     const ramFrame = mesh(ram, 0, 0, 0);
     const logB = [{ s: [0.7, 0.7, 7.2], p: [0, 2.0, 0.6], c: 0x5a3e28 }, { s: [0.9, 0.9, 0.7], p: [0, 2.0, 4.1], c: 0x6a6258 }];
     for (const sz of [-1.4, 1.4]) logB.push({ s: [0.08, 1.3, 0.08], p: [0, 2.8, sz], c: 0x8a7a5a });
