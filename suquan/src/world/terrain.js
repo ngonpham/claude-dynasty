@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { makeRng, hash01 } from 'engine/core/rng.js';
 import { boxesGeometry, noise3 } from '../core/voxel.js';
-import { TEX, MAT, BUMP_GLSL } from './nature.js';
+import { MAT, WET, WIND, FIELDS, toView } from './nature.js';
+import { scatter, meadow, treeGeometry, shrubGeometry, rockGeometry, clearFlora } from './flora.js';
+import { LAYER, SURF, SURF_GLSL } from './surface.js';
 import { hazeColor, SUN_DIR, SUN_AZ, NOISE_GLSL } from 'engine/world/sky.js';
 import { TERRAIN, WATER, waterD, ground, noise2, smooth, routeDist, onProp, node } from 'engine/world/map.js';
 import { wrap } from 'engine/crowd/crowd.js';
@@ -89,53 +91,71 @@ function grassAt(x, z) {
   return g;
 }
 
-/** Ground splat over the vertex tone (drifts, AO, scorch, damp banks): packed dirt sampled at two scales so no tile
- *  repeats, wild grass blended in by aGrass along the blades' own height, and flagstone paving (aPave = [plaza / noise
- *  mask, road distance]) whose stones sink into the dirt at the edges. Relief from the images' own light and dark. */
+/** The ground: scanned packed earth, stony dirt, turf, mud, flagstones and burnt soil, blended by their own relief so a
+ *  stone stands out of the dust and grass creeps between stones; the maps' soil colours tint them (def.terrain.soil =
+ *  { packed, stony, turf, mud, pave }, sRGB hex). aGrass = grass 0..1; aPave = [plaza / noise mask, road distance]; aSoil =
+ *  [damp 0..1, burnt 0..1]. Where it is wet the hollows fill with standing water that mirrors the sky. */
+const SOIL = { packed: 0x9c8264, stony: 0x7d6750, turf: 0x5d6632, mud: 0x4a3d2e, pave: 0x8b857a };
 function splatMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), C = { ...SOIL, ...T.soil };
+  m.customProgramCacheKey = () => 'ground';
   m.onBeforeCompile = (sh) => {
-    for (const k of ['dirt', 'grass', 'pave']) sh.uniforms['tN' + k] = { value: TEX[k] };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aPave; varying float vGrass; varying vec2 vGw; varying vec2 vPave;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrass = aGrass; vGw = position.xz; vPave = aPave;');
+    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aPave, aSoil; varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrass = aGrass; vGp = position; vPave = aPave; vSoil = aSoil; vGn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tNdirt, tNgrass, tNpave; varying float vGrass; varying vec2 vGw; varying vec2 vPave; vec3 nW;
+      varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;
+      uniform float uWet, uPud; uniform vec3 ${Object.keys(SOIL).map((k) => 'c_' + k).join(', ')};
+      vec3 gNrm; float gR, gCav, gMir;
       const vec3 L3 = vec3(0.3, 0.55, 0.15);
-      ${NOISE_GLSL} ${BUMP_GLSL}
-      // relief (m): dirt, grass and stones in the proportions nW worked out below
-      float gHgt(vec2 q) { return dot(texture2D(tNdirt, q / 3.6).rgb, L3) * 0.045 * nW.x + dot(texture2D(tNgrass, q / 2.9).rgb, L3) * 0.13 * nW.y + smoothstep(0.1, 0.22, dot(texture2D(tNpave, q / 3.4).rgb, L3)) * 0.03 * nW.z; }`)
+      ${NOISE_GLSL} ${SURF_GLSL}
+      float fbm3(vec2 p) { return dwNoise(p) * 0.55 + dwNoise(p * 2.3 + 7.0) * 0.3 + dwNoise(p * 5.1 + 3.0) * 0.15; }`)
       .replace('#include <color_fragment>', `
-        vec3 tone = vColor.rgb;
-        float mN = dwNoise(vGw / 29.0) * 0.6 + dwNoise(vGw / 9.1 + 11.0) * 0.4;
-        vec2 rot = mat2(0.8, 0.6, -0.6, 0.8) * vGw;
-        // dirt: two rotated scales mixed by noise
-        vec3 dA = texture2D(tNdirt, vGw / 3.6).rgb, dB = texture2D(tNdirt, rot / 9.7).rgb;
-        vec3 dirt = mix(dA, dB, 0.25 + 0.4 * dwNoise(vGw / 5.3 + 2.0)) * mix(vec3(0.5, 0.52, 0.56), vec3(0.74, 0.7, 0.62), smoothstep(0.32, 0.68, mN));
-        dirt = mix(vec3(dot(dirt, L3)), dirt, 0.72);                              // less rust: the maps' own suns add the warmth
-        // grass
-        vec3 gA = texture2D(tNgrass, vGw / 2.9).rgb, gB = texture2D(tNgrass, rot / 7.9).rgb;
-        float gH = dot(gA, L3) / 0.158, gN = dwNoise(vGw * 0.9) * 0.6 + dwNoise(vGw * 3.7) * 0.4;
-        float gm = smoothstep(0.34, 0.6, vGrass + (gN - 0.5) * 0.5 + (gH - 1.0) * 0.12);
-        vec3 grass = mix(gA, gB, 0.4) * mix(vec3(0.8, 0.95, 0.75), vec3(1.25, 1.12, 0.85), smoothstep(0.3, 0.7, dwNoise(vGw / 17.0 + 4.0)));
-        diffuseColor.rgb = mix(dirt, grass, gm); nW = vec3(1.0 - gm, gm, 0.0);
-        // paving: a connected noisy boundary, single stones showing through the sand along it
-        float pRd = vPave.y, pM = vPave.x + 1.25 * max(0.0, 1.0 - pRd / 3.4);
-        if (pM > 0.12) {
-          vec2 pu = vGw / 3.4;
-          vec3 pA = texture2D(tNpave, pu).rgb; float pH = dot(pA, L3) / 0.203;
-          float pe = pM + (dwNoise(vGw * 0.45 + 3.1) - 0.5) * 0.5;
-          float present = smoothstep(0.36, 0.72, pe + (pH - 1.0) * 0.16);
-          vec3 st = pA * mix(0.72, 1.02, dwNoise(vGw * 0.33 + 8.0)) * mix(vec3(1.0), dA / vec3(0.3857, 0.274, 0.182), 0.35);
-          st *= 1.0 + 0.12 * (1.0 - smoothstep(0.3, 1.5, pRd)) - 0.2 * (1.0 - smoothstep(0.07, 0.3, abs(pRd - 1.0)));   // worn crown, cart ruts
-          diffuseColor.rgb = mix(diffuseColor.rgb, st, present); nW = mix(nW, vec3(0.0, 0.0, 1.0), present);
+        vec2 w = vec2(vGp.x, -vGp.z), dx = dFdx(w), dy = dFdy(w);
+        float ds = length(cameraPosition - vGp), k1 = dwNoise(w * 0.19), k2 = dwNoise(w * 0.27 + 40.0), n1 = fbm3(w * 0.16), n2 = fbm3(w * 0.7 + 21.0), n3 = dwNoise(w * 0.045 + 9.0);
+        float road = 1.0 - smoothstep(1.6, 5.2, vPave.y + (n2 - 0.5) * 2.4);
+        // how much of each: trampled earth on the road and in drifts, stony dirt elsewhere, turf, mud where damp, ash
+        float wTurf = smoothstep(0.3, 0.72, vGrass + (n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.25), wMud = smoothstep(0.35, 0.8, vSoil.x + (n2 - 0.5) * 0.5) * (1.0 - 0.7 * wTurf), wBurn = smoothstep(0.3, 1.05, vSoil.y + (n2 - 0.5) * 1.1);
+        float wPack = clamp(road + smoothstep(0.45, 0.62, n1), 0.0, 1.0);
+        float pM = vPave.x + 1.25 * max(0.0, 1.0 - vPave.y / 3.4), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.45 + 3.1) - 0.5) * 0.75);
+        vec4 W = vec4((1.0 - wPack), wPack, 0.0, 0.0);
+        W *= 1.0 - wMud; W.z = wMud;
+        Srf s0 = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), s1 = s0, s2 = s0;
+        if (W.x > 0.01) s0 = sVar(${LAYER.stony}, w, dx, dy, k1);
+        if (W.y > 0.01) s1 = sVar(${LAYER.packed}, w, dx, dy, k2);
+        if (W.z > 0.01) s2 = sVar(${LAYER.mud}, w, dx, dy, k1);
+        vec3 H = vec3(s0.h, s1.h * 0.7 + 0.1, s2.h * 0.8), Q = W.xyz * (0.25 + H); float top = max(Q.x, max(Q.y, Q.z)); Q = max(Q - top + 0.16, 0.0); Q /= Q.x + Q.y + Q.z;
+        float tone = 0.72 + 0.56 * n1;
+        vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z; vec3 tn = s0.n * Q.x + s1.n * vec3(1.4, 1.4, 1.0) * Q.y + s2.n * Q.z; float hh = dot(H, Q);
+        gR = 0.9 * Q.x + 0.94 * Q.y + 0.7 * Q.z;
+        if (wBurn > 0.01) { Srf b = sVar(${LAYER.burnt}, w, dx, dy, k2); float q = 0.88 * smoothstep(0.1, 0.9, wBurn + (b.h - 0.5) * 0.6); alb = mix(alb, b.a * vec3(0.062, 0.055, 0.05), q); tn = mix(tn, b.n, q); }
+        if (wTurf > 0.01) {
+          Srf g = sVar(${LAYER.turf}, w, dx, dy, k1); float q = smoothstep(0.32, 0.68, wTurf + (g.h - hh) * 0.35);
+          vec3 gc = mix(vec3(dot(g.a, L3)), g.a, 0.55) * c_turf * mix(vec3(0.78, 0.9, 0.72), vec3(1.3, 1.15, 0.8), smoothstep(0.3, 0.75, n3 * 0.6 + n2 * 0.4));
+          alb = mix(alb, gc, q); tn = mix(tn, g.n, q); gR = mix(gR, 0.92, q); hh = mix(hh, g.h, q);
         }
-        diffuseColor.rgb *= tone;`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.3; material.specularColorBlended *= 0.3;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (vViewPosition.z < 40.0) {
-          vec2 uX = dFdx(vGw), uY = dFdy(vGw); float h0 = gHgt(vGw);
-          normal = nBump(-vViewPosition, normal, (vec2(gHgt(vGw + uX), gHgt(vGw + uY)) - h0) * (1.0 - smoothstep(14.0, 40.0, vViewPosition.z)));
-        }`);
+        // flagstones: whole stones show through the sand along a broken edge, joints filled with earth and a little moss
+        if (wPave > 0.01) {
+          Srf p = sUv(${LAYER.pave}, w, dx, dy); float q = smoothstep(0.42, 0.62, wPave * 1.15 + (p.h - 0.55) * 0.75 - (n2 - 0.5) * 0.3);
+          vec3 st = mix(vec3(dot(p.a, L3)), p.a, 0.7) * c_pave * (0.7 + 0.5 * n1) * mix(vec3(1.0), c_packed * 2.2, 0.35 * n2);
+          st = mix(alb * 0.55, st, smoothstep(0.22, 0.5, p.h)); st *= 1.0 - 0.22 * (1.0 - smoothstep(0.1, 0.45, abs(vPave.y - 1.0)));   // cart ruts
+          alb = mix(alb, st, q); tn = mix(tn, p.n, q); gR = mix(gR, 0.74, q); hh = mix(hh, p.h, q);
+        }
+        alb *= vColor.rgb;
+        // rain and river: dark when damp, water standing in the hollows
+        float damp = clamp(max(uWet, vSoil.x * 0.8), 0.0, 1.0), pool = uPud * 0.62 + damp * 0.2 + (fbm3(w * 0.21 + 60.0) - 0.5) * 1.1 + (0.5 - hh) * 0.35 - 0.18 * wTurf - 0.55 * (1.0 - vGn.y) * 6.0;
+        float pud = smoothstep(0.46, 0.56, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
+        alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.42, max(damp * 0.6, rim * 0.8));
+        alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, pud); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
+        gCav = mix(0.5 + 0.5 * smoothstep(0.0, 0.45, hh), 1.0, pud);
+        gNrm = normalize(vec3(vGn.x * (1.0 - pud) + tn.x, vGn.y * max(tn.z, 0.3), vGn.z * (1.0 - pud) - tn.y));
+        diffuseColor.rgb = alb;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gCav; material.specularColorBlended *= gCav;')
+      .replace('#include <normal_fragment_maps>', `normal = ${toView('gNrm')};`)
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= gCav; reflectedLight.indirectSpecular *= gCav;')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        gl_FragColor.a = 1.0 - gMir * clamp(0.04 + 0.96 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0), 0.0, 0.95);`);
   };
   return m;
 }
@@ -143,10 +163,10 @@ function splatMaterial() {
 function groundMesh(scorch) {
   const out = new THREE.Group();
   const W = (NX - 1) * S, D = (NZ - 1) * S;
-  const geo = new THREE.PlaneGeometry(W, D, NX - 1, NZ - 1);
+  const F = 2, geo = new THREE.PlaneGeometry(W, D, (NX - 1) * F, (NZ - 1) * F);   // twice the map's grid: heights stay the sim's, tones get finer
   geo.rotateX(-Math.PI / 2);
   geo.translate(X0 + W / 2, 0, Z0 + D / 2);
-  const p = geo.attributes.position, col = new Float32Array(p.count * 3), gr = new Float32Array(p.count), pv = new Float32Array(p.count * 2);
+  const p = geo.attributes.position, col = new Float32Array(p.count * 3), gr = new Float32Array(p.count), pv = new Float32Array(p.count * 2), so = new Float32Array(p.count * 2);
   const nearRock = (i, j) => {                                                   // AO: ground at a cliff foot
     let n = 0;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -157,25 +177,26 @@ function groundMesh(scorch) {
   };
   for (let v = 0; v < p.count; v++) {
     const x = p.getX(v), z = p.getZ(v), i = Math.round((x - X0) / S), j = Math.round((z - Z0) / S), k = i + j * NX;
-    const h = G.h[k], t = TOP[k];
-    p.setY(v, Number.isNaN(t) ? h : Math.min(h, t) - 0.35);                  // under a rock column: tucked below its top
+    const h = ground(x, z), i0 = Math.floor((x - X0) / S + 1e-4), j0 = Math.floor((z - Z0) / S + 1e-4), fx = (x - X0) / S - i0, fz = (z - Z0) / S - j0;
+    let rk = 0, tl = Infinity;                                                 // the rock over this point: how much of it, its lowest top
+    for (const [a, b, q] of [[0, 0, (1 - fx) * (1 - fz)], [1, 0, fx * (1 - fz)], [0, 1, (1 - fx) * fz], [1, 1, fx * fz]]) { const n = Math.min(NX - 1, i0 + a) + Math.min(NZ - 1, j0 + b) * NX; if (q > 1e-3 && !Number.isNaN(TOP[n])) { rk += q; tl = Math.min(tl, TOP[n]); } }
+    p.setY(v, rk > 0 ? h - Math.max(0, h - tl) * rk - 0.35 * rk : h);           // under a rock column: tucked below its top
     const dust = noise2(x * 0.045 + 40, z * 0.045, 9);
-    let kk = 1.04 + (dust - 0.5) * 0.85;                                       // broad dust drifts vs darker trampled earth
+    let kk = 1.02 + (dust - 0.5) * 0.4;                                        // broad dust drifts vs darker trampled earth
     let sc = 0;
     for (const [sx, sz, ss] of scorch) sc = Math.max(sc, Math.exp(-((x - sx) ** 2 + (z - sz) ** 2) / (9 * ss * ss)));
-    kk *= 1 - 0.55 * sc;                                                       // scorched earth
     const wet = 1 - smooth(HW + 0.5, HW + 6.5, waterD(x, z));                // damp dark banks
-    kk *= 1 - 0.3 * wet;
-    kk *= 1 - 0.1 * (1 - smooth(0, 4.5, routeDist(x, z)));                    // the road: worn darker by the march
     kk *= 1 - 0.09 * Math.min(4, nearRock(i, j));                              // contact shadow at the cliff foot
     const rock = smooth(1, 6, T.rock ? T.rock(h, x, z) : h) * (1 - smooth(-6, -1, G.in[k]) * 0.4);   // high ground: bare, cooler rock dust
-    col[v * 3] = kk * (1.03 - 0.1 * wet - 0.08 * rock); col[v * 3 + 1] = kk * (1 - 0.02 * wet); col[v * 3 + 2] = kk * (0.94 + 0.04 * wet + 0.08 * rock);
+    col[v * 3] = kk * (1.02 - 0.06 * rock); col[v * 3 + 1] = kk; col[v * 3 + 2] = kk * (0.97 + 0.05 * rock);
     gr[v] = grassAt(x, z) * (1 - sc) * (1 - 0.6 * rock);
+    so[v * 2] = wet; so[v * 2 + 1] = Math.min(1, sc * 1.25);
     pv[v * 2] = paveBase(x, z) - 1.5 * sc; pv[v * 2 + 1] = Math.min(12, routeDist(x, z));   // scorched earth: broken paving
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aGrass', new THREE.BufferAttribute(gr, 1));
   geo.setAttribute('aPave', new THREE.BufferAttribute(pv, 2));
+  geo.setAttribute('aSoil', new THREE.BufferAttribute(so, 2));
   geo.computeVertexNormals();
   const inner = new THREE.Mesh(geo, splatMaterial());
   inner.receiveShadow = true;
@@ -183,112 +204,87 @@ function groundMesh(scorch) {
   out.add(inner);
   // the plain beyond the grid: dry grassland (the grass map, dimmed) under the haze
   const og = new THREE.PlaneGeometry(2400, 2400, 8, 8); og.rotateX(-Math.PI / 2);
-  const ouv = og.attributes.uv; for (let i = 0; i < ouv.count; i++) ouv.setXY(i, ouv.getX(i) * 267, ouv.getY(i) * 267);
-  const outer = new THREE.Mesh(og, new THREE.MeshStandardMaterial({ map: TEX.grass, color: 0xd8d0b4, roughness: 0.97 }));
+  const on = og.attributes.position.count, one = (k, v, q) => og.setAttribute(k, new THREE.BufferAttribute(new Float32Array(on * q).fill(v), q));
+  one('color', 0.92, 3); one('aGrass', 0.62, 1); one('aPave', -9, 2); one('aSoil', 0, 2); for (let i = 0; i < on; i++) og.attributes.aPave.setY(i, 12);
+  const outer = new THREE.Mesh(og, splatMaterial());
   outer.position.set((G.x0 + G.x1) / 2, -0.6, (G.z0 + G.z1) / 2);              // under the grid (its rim settles to 0)
   out.add(outer);
   return out;
 }
 
-/**
- * Grass tufts (one instanced mesh): two crossed quads with a photographed tuft cut out, rooted where grassAt() is dense,
- * swaying in the valley wind in the vertex shader (GRASS_TIME, advanced by world.js). Normals point up on both faces so
- * they light like the ground they grow from, plus a gold translucency toward the sun. Never on the road or the water;
- * ≤ 0.7 m so nothing hides the fight.
- */
-export const GRASS_TIME = { value: 0 };
-function tufts() {
-  const map = TEX.tuft;
-  const q1 = new THREE.PlaneGeometry(1, 1), q2 = new THREE.PlaneGeometry(1, 1);
-  q1.translate(0, 0.5, 0); q2.translate(0, 0.5, 0); q2.rotateY(Math.PI / 2);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute([...q1.attributes.position.array, ...q2.attributes.position.array], 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute([...q1.attributes.uv.array, ...q2.attributes.uv.array], 2));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 8 }, () => [0, 1, 0]).flat(), 3));
-  geo.setIndex([...q1.index.array, ...[...q2.index.array].map((i) => i + 4)]);
-  const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.9 });
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = GRASS_TIME;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec2 gp = instanceMatrix[3].xz;
-        transformed *= 1.0 - smoothstep(26.0, 42.0, distance(instanceMatrix[3].xyz, cameraPosition));   // far tufts: gone into the splat
-        float gw = sin(uTime * 1.9 + gp.x * 0.21 + gp.y * 0.13) * 0.6 + sin(uTime * 3.3 + gp.x * 0.7) * 0.25 + 0.35;
-        transformed.xz += vec2(0.75, 0.55) * gw * 0.22 * uv.y * uv.y;`);
-    // DoubleSide flips the normal on back faces (faceDirection) → half the cards shaded black. Pin it to the ground's
-    // up for both faces, and let backlit blades glow gold toward the low sun (thin-leaf translucency, stronger at the tip)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform vec3 uSunW;`)
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float gBack = pow(max(dot(normalize(-vViewPosition), normalize((viewMatrix * vec4(uSunW, 0.0)).xyz)), 0.0), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.5, 0.18) * (0.04 + 0.3 * gBack * vMapUv.y * vMapUv.y);`);
-    sh.uniforms.uSunW = { value: SUN_DIR };
+/** Once the map's set is up (world.js): standing water in the paddies and the grass between everything. */
+export function plant(root) { stillWater(root); greens(root); }
+/** The flooded cells (nature.js FIELDS.water) as one sheet of water over silt: its alpha tells post.js how much of the scene
+ *  it mirrors. */
+function stillWater(root) {
+  if (!FIELDS.water.length) return;
+  const pos = [], idx = [], clr = [];
+  for (const [x, y, z, w, d, k] of FIELDS.water) { const o = pos.length / 3; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * w / 2, y, z + b * d / 2); clr.push(k); } idx.push(o, o + 2, o + 1, o, o + 3, o + 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aClr', new THREE.Float32BufferAttribute(clr, 1)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+  const m = new THREE.MeshStandardMaterial({ color: T.soil?.water ?? 0x2e2a1c, roughness: 0.07 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, SURF, { uT: WIND });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aClr; varying float vClr; varying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvClr = aClr; vP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vClr; varying vec3 vP; uniform float uT; vec3 wN; ${NOISE_GLSL} ${SURF_GLSL}
+      float wv(vec2 p) { return dwNoise(p * 1.3 + uT * vec2(0.3, 0.2)) * 0.05 + dwNoise(p * 4.1 - uT * vec2(0.45, 0.7)) * 0.018 + dwNoise(p * 11.0 + uT * vec2(1.1, 0.9)) * 0.005; }`)
+      .replace('#include <color_fragment>', `
+        vec2 q = vP.xz; float e = 0.05, h0 = wv(q), d = length(cameraPosition - vP), calm = 1.0 / (1.0 + d * 0.06);
+        wN = normalize(vec3(h0 - wv(q + vec2(e, 0.0)), e / (0.75 * calm + 0.08), h0 - wv(q + vec2(0.0, e))));
+        Srf s = sVar(${LAYER.mud}, q, dFdx(q), dFdy(q), dwNoise(q * 0.3)); float alg = smoothstep(0.52, 0.75, dwNoise(q * 0.8 + 3.0) * 0.6 + dwNoise(q * 3.1) * 0.4);
+        diffuseColor.rgb *= mix(vec3(1.0), s.a, 0.7) * (0.5 + 0.7 * dwNoise(q * 0.4)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.075, 0.014), alg * 0.5);`)
+      .replace('#include <normal_fragment_maps>', `normal = ${toView('wN')};`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        gl_FragColor.a = 1.0 - clamp(0.05 + 0.95 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0), 0.0, 0.96);`);
   };
-  const r = makeRng(404), spots = [];
-  for (let n = 0; n < 80000 && spots.length < 12000; n++) {
-    const x = r.range(X0 + 4, X0 + (NX - 1) * S - 4), z = r.range(G.z0 + 18, G.z1 - 16);
-    const k = node(x, z);
-    if (TOP[k] > G.h[k] || G.in[k] < -1.2 || waterD(x, z) < HW + 0.3) continue;   // not in the rock or the water
-    const gm = grassAt(x, z);
-    if (r.next() > (gm - 0.35) * 2.2) continue;
-    spots.push([x, z, gm]);
+  const w = new THREE.Mesh(g, m); w.receiveShadow = true; w.name = 'paddy-water'; root.add(w);
+}
+/** (engine contract: world.js advances it; the wind clock is nature.js WIND) */
+export const GRASS_TIME = { value: 0 };
+const turfHex = () => T.soil?.turf ?? SOIL.turf;
+/** Real grass where grassAt() is dense: strips of blades knee-high at most, thick where the turf is, thinning along its
+ *  edges, taller and drier toward the walls and the banks, with ferns, weeds and shrubs off the fight. Never on the road,
+ *  in the rock or the water. */
+function greens(root) {
+  const r = makeRng(404), blades = [], bushes = [], x1 = X0 + (NX - 1) * S - 3, z1 = Z0 + (NZ - 1) * S - 3, wild = T.wild ?? 0.35, STEP = 0.62;
+  for (let z = Z0 + 3; z < z1; z += STEP) for (let x = X0 + 3; x < x1; x += STEP) {
+    const px = x + (r.next() - 0.5) * STEP * 1.5, pz = z + (r.next() - 0.5) * STEP * 1.5, k = node(px, pz), q = r.next(), inn = G.in[k];
+    if (FIELDS.rects.some(([a, b, c, d]) => px > a - 0.4 && px < c + 0.4 && pz > b - 0.4 && pz < d + 0.4)) continue;
+    if (inn < -7 || waterD(px, pz) < HW + 0.2 || (TOP[k] > G.h[k] && inn < -1)) continue;
+    const g = grassAt(px, pz), d = smooth(0.3, 0.72, g + (noise2(px * 0.7, pz * 0.7, 21) - 0.5) * 0.4);
+    if (q > d * 0.95) continue;
+    const edge = smooth(4, -1, inn), tall = Math.max(edge, 1 - smooth(HW + 1, HW + 7, waterD(px, pz))), dry = r.next() < wild + 0.25 * tall;
+    const h = (0.2 + 0.2 * d + 0.34 * tall * r.next()) * r.range(0.8, 1.25), v = r.range(0.85, 1.12), y = ground(px, pz) - 0.03;
+    blades.push([px, y, pz, r.range(0.75, 1.15), dry ? h * 1.25 : h, r.range(0, 6.28), dry ? 1 : r.next() < 0.5 ? 0 : 3, new THREE.Color(v, v, v * 0.96)]);
+    if (tall > 0.5 && r.next() < 0.035) bushes.push([px, y - 0.05, pz, r.range(0.5, 1.3), r.range(0, 6.28), new THREE.Color(0.55, 0.68, 0.42).multiplyScalar(r.range(0.8, 1.2))]);
   }
-  const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
-  const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), e = new THREE.Euler(), pp = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-  const TINTS = [0xe8ecd8, 0xfff2d2, 0xd8e6c4, 0xfff0c8, 0xe6ead0];
-  spots.forEach(([x, z, gm], i) => {
-    const w = r.range(0.7, 1.25), hgt = r.range(0.5, 0.95) * (0.7 + 0.5 * gm);
-    mesh.setMatrixAt(i, m.compose(pp.set(x, ground(x, z) - 0.03, z), qq.setFromEuler(e.set(0, r.range(0, 3.14), 0)), sc.set(w, hgt, w)));
-    mesh.setColorAt(i, c.set(TINTS[r.int(0, TINTS.length - 1)]).multiplyScalar(r.range(0.8, 1.05)));
-  });
-  mesh.receiveShadow = true;
-  mesh.name = 'grass';
-  return mesh;
+  meadow(root, blades, turfHex());
+  const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], bushes, { hide: 90 });
 }
 
-/** A weathered stone: a sphere of radius r pushed about by noise (amp), its centre at height y; rock surface. */
-function stone(detail, r, y, amp, seed = 1) {
-  const src = new THREE.IcosahedronGeometry(1, detail).attributes.position, ids = new Map(), pos = [], col = [], idx = [];
-  for (let i = 0; i < src.count; i++) {                                     // unindexed sphere → shared vertices (smooth normals)
-    const a = src.getX(i), b = src.getY(i), c = src.getZ(i), key = [a, b, c].map((v) => Math.round(v * 1e4)).join();
-    if (!ids.has(key)) {
-      const k = r * (1 + amp * 2 * (noise3(a * 1.3 + 5, b * 1.3 + 5, c * 1.3 + 5, seed) - 0.5) + amp * 0.7 * (noise3(a * 3.1 + 9, b * 3.1 + 9, c * 3.1 + 9, seed) - 0.5)), t = 0.62 + 0.38 * smooth(-0.8, 0.5, b);
-      ids.set(key, pos.length / 3); pos.push(a * k, y + b * k * 0.86, c * k); col.push(t, t, t);
-    }
-    idx.push(ids.get(key));
-  }
-  const m = new THREE.BufferGeometry(), n = pos.length / 3;
-  m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); m.setIndex(idx);
-  m.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); m.setAttribute('aMat', new THREE.BufferAttribute(new Float32Array(n).fill(MAT.rock), 1));
-  m.computeVertexNormals();
-  return m;
-}
-
-/** Boulders at the cliff feet and along the field's edges (base at y 0), seated
- *  on the lowest ground under its footprint and only on open nodes (never on a rock column, so none hangs off a
- *  terrace in front of a cliff face). Only outside the walkable edge. */
-function boulders() {
-  const r = makeRng(505), list = [];
+/** Scanned boulders at the cliff feet and along the field's edges, seated on the lowest ground under them, only on open
+ *  nodes outside the walkable edge; and loose stones half sunk in the dirt over the field (def.terrain.rubble: the area
+ *  [x0, z0, x1, z1]). Rock colour: def.terrain.cliff.rock. */
+function boulders(root) {
+  const r = makeRng(505), rock = new THREE.Color(T.cliff?.rock ?? 0x7a746a), kinds = Array.from({ length: 13 }, () => []), small = [[], [], []], tone = () => rock.clone().multiplyScalar(r.range(0.8, 1.2));
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = i + j * NX, f = G.in[k];
-    if (f > -0.4 || f < -3.5 || !Number.isNaN(TOP[k]) || hash01(i, j, 91) > 0.2 || onProp(X0 + i * S, Z0 + j * S, 2)) continue;
+    if (f > -0.4 || f < -4.5 || !Number.isNaN(TOP[k]) || hash01(i, j, 91) > (T.boulders ?? 0.3) || onProp(X0 + i * S, Z0 + j * S, 2)) continue;
     const x = X0 + i * S + r.range(-0.6, 0.6), z = Z0 + j * S + r.range(-0.6, 0.6);
-    if (waterD(x, z) < HW + 1.5) continue;
-    list.push([x, z, r.range(0.5, 1.2) * (hash01(i, j, 92) < 0.15 ? 1.7 : 1)]);
+    if (waterD(x, z) < HW + 1.2) continue;
+    const s = r.range(0.22, 0.62) * (hash01(i, j, 92) < 0.18 ? 1.9 : 1), hw = 0.8 * s, y = Math.min(ground(x - hw, z - hw), ground(x + hw, z - hw), ground(x - hw, z + hw), ground(x + hw, z + hw));
+    kinds[r.int(0, 12)].push([x, y + 0.18 * s, z, [s * r.range(0.85, 1.25), s * r.range(0.8, 1.2), s], r.range(0, 6.28), tone(), 0.25]);
   }
-  const mesh = new THREE.InstancedMesh(stone(3, 0.62, 0.5, 0.34), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), list.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-  const COLS = [0x8a8278, 0x7a746a, 0x969084, 0x7f7a6c];
-  list.forEach(([x, z, s], i) => {
-    const hw = 0.55 * s, y = Math.min(ground(x - hw, z - hw), ground(x + hw, z - hw), ground(x - hw, z + hw), ground(x + hw, z + hw)) - 0.1 * s;
-    mesh.setMatrixAt(i, m.compose(p.set(x, y, z), q.setFromAxisAngle(up, r.range(0, 6.28)), sc.set(s * r.range(0.95, 1.3), s * r.range(0.7, 1.0), s * r.range(0.95, 1.2))));
-    mesh.setColorAt(i, c.set(COLS[r.int(0, 3)]).multiplyScalar(r.range(0.8, 1.1)));
-  });
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  mesh.name = 'boulders';
-  return mesh;
+  kinds.forEach((l, k) => l.length && scatter(root, 'boulders', [rockGeometry(k), null], l, { hide: 130 }));
+  const [ax0, az0, ax1, az1] = T.rubble || [G.x0 + 20, G.z0 + 20, G.x1 - 20, G.z1 - 20];
+  for (let k = 0; k < 520; k++) {
+    const cx = r.range(ax0, ax1), cz = r.range(az0, az1), f = G.in[node(cx, cz)];
+    if (f < 0.3 || routeDist(cx, cz) < 2.6 || waterD(cx, cz) < HW + 1.5) continue;
+    for (let i = 0, n = r.int(3, 9), sp = r.range(0.5, 1.7); i < n; i++) {
+      const x = cx + r.range(-sp, sp), z = cz + r.range(-sp, sp), s = r.range(0.03, 0.09) * (i ? 1 : 1.7);
+      small[r.int(0, 2)].push([x, ground(x, z) + s * 0.1, z, [s * r.range(0.8, 1.4), s * r.range(0.6, 1), s], r.range(0, 6.28), tone(), 0.4]);
+    }
+  }
+  small.forEach((l, k) => scatter(root, 'rubble', [rockGeometry(k * 3 + 6, MAT.rock), null], l, { hide: 46, cast: false }));
 }
 
 // ---------------------------------------------------------------- cliffs
@@ -330,57 +326,19 @@ function cliffs() {
   return m;
 }
 
-/** Broad-leaved trees on the rock tops (one instanced geometry: forked trunk, five leaf clumps), thicker over
- *  def.terrain.pines [z0, z1]. */
-function pines() {
-  const spots = [], [pz0, pz1] = T.pines || [G.z0, G.z1];
+/** Broad-leaved forest on the rock tops and the ground beyond the field: scanned trees (world/flora.js), thicker over
+ *  def.terrain.pines [z0, z1], with shrubs under them. */
+function forest(root) {
+  const a = [], b = [], u = [], [pz0, pz1] = T.pines || [G.z0, G.z1], leaf = new THREE.Color(T.leaf ?? 0xffffff), r = makeRng(77);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
-    const k = i + j * NX, t = TOP[k];
-    if (Number.isNaN(t) || t - G.h[k] < 5 || hash01(i, j, 23) > 0.07 + 0.05 * smooth(pz0, pz1, Z0 + j * S)) continue;
-    spots.push([X0 + i * S + (hash01(i, j, 24) - 0.5) * 1.2, t, Z0 + j * S + (hash01(i, j, 25) - 0.5) * 1.2, 0.8 + hash01(i, j, 26) * 0.7]);
+    const k = i + j * NX, t = TOP[k], x = X0 + i * S + (hash01(i, j, 24) - 0.5) * 1.6, z = Z0 + j * S + (hash01(i, j, 25) - 0.5) * 1.6, rockTop = !Number.isNaN(t) && t - G.h[k] > 3;
+    if (!rockTop) continue;
+    const q = hash01(i, j, 23), n = noise2(x * 0.06, z * 0.06, 31), y = topAt(x, z), sh = leaf.clone().multiplyScalar(0.95 + 0.5 * hash01(i, j, 8)); sh.r *= 0.88 + 0.3 * hash01(i, j, 9); sh.b *= 0.72; sh.g *= 1.08;
+    if (q < 0.05 + 0.13 * smooth(0.35, 0.7, n) + 0.04 * smooth(pz0, pz1, z)) (hash01(i, j, 27) < 0.72 ? a : b).push([x, y - 0.3, z, (hash01(i, j, 27) < 0.72 ? 1.5 : 2.1) * (0.8 + hash01(i, j, 26) * 0.75), hash01(i, j, 3) * 6.28, sh, 0.06]);
+    else if (q > 0.72) u.push([x, y - 0.15, z, r.range(1.1, 2.6), r.range(0, 6.28), new THREE.Color(0.5, 0.64, 0.38).multiply(leaf).multiplyScalar(r.range(0.7, 1.15))]);
   }
-  const G1 = 0x3f6a30, tree = boxesGeometry([
-    { s: [0.34, 2.8, 0.34], p: [0, 1.3, 0], c: 0x4a3a2c }, { s: [0.2, 0.2, 1.7], p: [0.1, 2.9, 0.6], r: [-0.8, 0.2, 0], c: 0x4a3a2c }, { s: [0.2, 0.2, 1.6], p: [-0.3, 2.9, -0.5], r: [0.8, 0.5, 0], c: 0x4a3a2c },
-    { s: [2.7, 1.7, 2.6], p: [0, 4.6, 0], c: G1 }, { s: [2.0, 1.3, 2.0], p: [1.0, 3.7, 0.7], c: 0x3a622c }, { s: [2.0, 1.2, 1.9], p: [-1.0, 3.8, 0.4], c: 0x466f34 }, { s: [1.9, 1.2, 2.0], p: [0.1, 3.6, -1.1], c: 0x3c6430 },
-  ]);
-  const mesh = new THREE.InstancedMesh(tree, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), spots.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
-  spots.forEach(([x, y, z, k], n) => {
-    q.setFromEuler(e.set((hash01(n, 4) - 0.5) * 0.12, hash01(n, 3) * 6.28, (hash01(n, 5) - 0.5) * 0.12));
-    mesh.setMatrixAt(n, m.compose(p.set(x, topAt(x, z) - 0.25, z), q, s.set(k * (0.9 + 0.3 * hash01(n, 6)), k, k)));
-    mesh.setColorAt(n, c.setHSL(0.2 + 0.1 * hash01(n, 7), 0.25, 0.75 + 0.2 * hash01(n, 8)));
-  });
-  mesh.name = 'pines';
-  return mesh;
-}
-
-// ---------------------------------------------------------------- rubble
-/** Clusters of loose stones over the walkable field (def.terrain.rubble: the area [x0, z0, x1, z1] they are
- *  scattered over): broken paving, masonry chunks and charred planks, < 0.4 m. */
-function rubble() {
-  const r = makeRng(17), list = [], [ax0, az0, ax1, az1] = T.rubble || [G.x0 + 20, G.z0 + 20, G.x1 - 20, G.z1 - 20];
-  const COLS = [0x6a5e56, 0x5e544e, 0x74685e, 0x564a44, 0x6e6660, 0x3a2a22];
-  for (let k = 0; k < 420 && list.length < 2400; k++) {
-    const cx = r.range(ax0, ax1), cz = r.range(az0, az1);
-    const f = G.in[node(cx, cz)];
-    if (f < 0.5 || routeDist(cx, cz) < 3 || waterD(cx, cz) < HW + 1.5) continue;   // on the field, off the road and the water
-    const n = r.int(3, 10), spread = r.range(0.6, 1.6), gy = ground(cx, cz);
-    for (let i = 0; i < n; i++) {
-      const sz = r.range(0.08, 0.26) * (i === 0 ? 1.25 : 1), wood = r.chance(0.12);                 // broken setts and chips, not blocks
-      const sx = wood ? sz * 3 : sz * r.range(0.8, 1.3), sy = wood ? 0.08 : sz * r.range(0.35, 0.7), szz = wood ? 0.14 : sz * r.range(0.8, 1.3);
-      list.push({ p: [cx + r.range(-spread, spread) * (i ? 1 : 0.2), gy + sy * (wood ? 0.45 : r.range(0.05, 0.3)), cz + r.range(-spread, spread) * (i ? 1 : 0.2)], s: [sx, sy, szz],   // half sunk into the dirt
-        r: [r.range(-0.25, 0.25), r.range(0, 3.14), r.range(-0.25, 0.25)], c: wood ? COLS[5] : COLS[r.int(0, 4)], v: r.range(0.85, 1.1) });
-    }
-  }
-  const mesh = new THREE.InstancedMesh(stone(1, 0.56, 0, 0.3, 4), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), list.length);
-  mesh.name = 'rubble';
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-  list.forEach((b, i) => {
-    mesh.setMatrixAt(i, m.compose(p.set(...b.p), q.setFromEuler(e.set(...b.r)), sc.set(...b.s)));
-    mesh.setColorAt(i, c.set(b.c).multiplyScalar(b.v));
-  });
-  mesh.receiveShadow = true;
-  return mesh;
+  scatter(root, 'pines', [treeGeometry('small', 0), treeGeometry('small', 1)], a); scatter(root, 'pines', [treeGeometry('isle', 0), treeGeometry('isle', 1)], b);
+  const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], u, { hide: 170 });
 }
 
 // ---------------------------------------------------------------- distant mountains
@@ -459,5 +417,7 @@ export function buildTerrain(root, def) {
   const [sx0, sz0, sx1, sz1] = sc.area || [G.x0, G.z0, G.x1, G.z1];
   for (let i = 0; i < (sc.n || 0); i++) scorch.push([r.range(sx0, sx1), r.range(sz0, sz1), r.range(0.5, 0.9)]);
   scorch.push(...(sc.spots || []));
-  root.add(groundMesh(scorch), cliffs(), pines(), rubble(), tufts(), boulders(), mountains());
+  clearFlora(); FIELDS.rects.length = FIELDS.water.length = 0;
+  root.add(groundMesh(scorch), cliffs(), mountains());
+  forest(root); boulders(root);
 }

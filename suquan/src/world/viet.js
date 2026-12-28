@@ -26,16 +26,34 @@
 //   lotus(k, x, z, r)            lotus pads and buds on still water (sits at the water's surface height y)
 import { shade } from '../../../src/core/voxel.js';
 import { noise3 } from '../core/voxel.js';
-import { MAT } from './nature.js';
+import { MAT, FIELDS } from './nature.js';
 
 const TAU = Math.PI * 2;
 /** A free-form piece for any box list: build(E) draws in the box's own frame (core/voxel.js), s / p / r only place it. */
-const form = (c, build, m = MAT.plain) => ({ c, build, m });
+export const form = (c, build, m = MAT.plain) => ({ c, build, m });
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** Lathe round y: profile [[radius, y, colour?], …], seg sides. */
-const lathe = (E, prof, seg = 20, k = () => 1) => E.sheet(seg, prof.length - 1, (u, v, i, j) => { const a = u * TAU, [r, y] = prof[j]; return [Math.cos(a) * r, y, -Math.sin(a) * r, a * r, y, k(j)]; });
+export const lathe = (E, prof, seg = 20, k = () => 1) => E.sheet(seg, prof.length - 1, (u, v, i, j) => { const a = u * TAU, [r, y] = prof[j]; return [Math.cos(a) * r, y, -Math.sin(a) * r, a * r, y, k(j)]; });
 
 
+
+/** One unbroken earth bank along [ax, az] → [bx, bz]: h high, w0 wide at the foot, w1 at the crown, on the ground under it;
+ *  battered faces worn into slumps and gullies, a soft shoulder, turf on the crown (MAT.earth). lift raises the foot. */
+export function bank(k, [ax, az], [bx, bz], h, w0, w1, c = 0x8a6a48, { amp = 0.22, ends = true } = {}) {
+  const Lg = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / Lg, uz = (bz - az) / Lg, nx = uz, nz = -ux, n = Math.max(2, Math.round(Lg / 0.8));
+  const prof = [[-1, -0.35], [-1, 0], [-0.96, 0.18], [-0.9, 0.4], [-0.84, 0.62], [-0.77, 0.82], [-0.7, 0.93], [-0.55, 0.995], [0, 1.03], [0.55, 0.995], [0.7, 0.93], [0.77, 0.82], [0.84, 0.62], [0.9, 0.4], [0.96, 0.18], [1, 0], [1, -0.35]];
+  const e0 = (w1 / w0), half = (q, y) => (y <= 0 ? w0 / 2 : (w0 / 2) * (1 - (1 - e0) * Math.min(1, y))) * (Math.abs(q) > 0.69 ? 1 : Math.abs(q) / 0.7);
+  k.props.push({ s: [1, 1, 1], p: [0, 0, 0], ...form(c, (E) => {
+    E.sheet(prof.length - 1, n, (u, v, i, j) => {
+      const [q, y] = prof[i], d = v * Lg, cx = ax + ux * d, cz = az + uz * d, gy = k.ground(cx, cz), sd = Math.sign(q), wn = noise3(cx * 0.45 + sd * 3, y * 2.1, cz * 0.45, 61) - 0.5, wf = noise3(cx * 1.5 + sd * 7, y * 5, cz * 1.5, 62) - 0.5;
+      const cap = ends ? Math.min(1, Math.min(d, Lg - d) / 0.5 + 0.86) : 1, off = sd * (half(q, y) * cap + (wn * amp * 2 + wf * amp * 0.9) * (y > 0 && Math.abs(q) > 0.6 ? 1 : 0.2)), hh = h * (1 + (noise3(cx * 0.3, 1, cz * 0.3, 63) - 0.5) * 0.09);
+      return [cx + nx * off, gy + hh * y + (y > 0.9 ? wf * 0.14 : 0), cz + nz * off, 0, 0, (y < 0.2 ? 0.8 : 1) * (0.9 + 0.2 * noise3(cx * 0.2, y, cz * 0.2, 64))];
+    }, -1);
+    if (ends) for (const [d, s] of [[0, -1], [Lg, 1]]) E.sheet(prof.length - 1, 1, (u, v, i) => {              // closed ends
+      const [q, y] = prof[i], cx = ax + ux * d, cz = az + uz * d, off = Math.sign(q) * half(q, y) * 0.86 * v; return [cx + nx * off, k.ground(cx, cz) + h * (v ? y : Math.min(0.5, y)), cz + nz * off, 0, 0, 0.9];
+    }, s);
+  }, MAT.earth) });
+}
 
 // ---------------------------------------------------------------- rock
 /** Limestone tower: stacked, slightly offset tiers that bulge and pinch (sheer karst walls), pale grey-white rock with
@@ -184,8 +202,8 @@ export function stiltHouse(k, x, z, yaw = 0, s = 1) {
   const W = 6 * s, D = 9 * s, FH = 1.8 * s, WH = 2.1 * s;
   for (const px of [-1, 0, 1]) for (const pz of [-1, -0.33, 0.33, 1]) L(px * (W / 2 - 0.3), FH / 2, pz * (D / 2 - 0.3), [0.3 * s, FH, 0.3 * s], 0x4a3624);   // piles
   L(0, FH + 0.1, 0, [W + 0.4, 0.22, D + 0.4], 0x5e4430);                                                  // floor
-  for (const sx of [-1, 1]) L(sx * W / 2, FH + WH / 2 + 0.2, 0, [0.14, WH, D], shade(0xa48a58, R.range(0.9, 1.05)));   // woven side walls
-  for (const sz of [-1, 1]) L(0, FH + WH / 2 + 0.2, sz * D / 2, [W, WH, 0.14], shade(0x9a8050, R.range(0.9, 1.05)));
+  for (const sx of [-1, 1]) L(sx * W / 2, FH + WH / 2 + 0.2, 0, [0.14, WH, D], { m: MAT.weave, c: shade(0xa48a58, R.range(0.9, 1.05)) });   // woven side walls
+  for (const sz of [-1, 1]) L(0, FH + WH / 2 + 0.2, sz * D / 2, [W, WH, 0.14], { m: MAT.weave, c: shade(0x9a8050, R.range(0.9, 1.05)) });
   L(0, FH + 0.95 * s, -D / 2 - 0.08, [1.1 * s, 1.6 * s, 0.1], 0x2a1c12);                                  // doorway
   for (const sx of [-1, 1]) L(sx * W / 4, FH + 1.3 * s, D / 2 + 0.08, [0.9 * s, 0.6 * s, 0.1], 0x2a1c12);  // window shutters
   thatch(L, W + 2.4 * s, D + 2.6 * s, FH + WH + 0.1, 3.6 * s);
@@ -196,7 +214,7 @@ export function stiltHouse(k, x, z, yaw = 0, s = 1) {
 
 export function hut(k, x, z, yaw = 0, s = 1) {
   const gy = k.topAt(x, z), L = k.local(x, gy, z, yaw), R = k.r, W = 4.5 * s, D = 5.5 * s, H = 2 * s;
-  L(0, H / 2, 0, [W, H, D], shade(0x9a7a56, R.range(0.9, 1.05)));                                         // mud walls
+  L(0, H / 2, 0, [W, H, D], { m: MAT.earth, c: shade(0x9a7a56, R.range(0.9, 1.05)) });                                         // mud walls
   L(0, 0.12, 0, [W + 0.3, 0.24, D + 0.3], 0x6a5440);                                                       // plinth
   L(0, H * 0.4, -D / 2 - 0.05, [1 * s, H * 0.8, 0.12], 0x2a1c12);                                          // door
   thatch(L, W + 1.6 * s, D + 1.8 * s, H, 2.6 * s);
@@ -237,15 +255,18 @@ export function areca(k, x, z, h = 9) {
 /** Rice paddies over [x0, z0, x1, z1]: dikes on a `cell` m grid (a little wobble), each cell green with young rice or a
  *  sheet of sky-grey water. Flat: walkable ground stays walkable (they sit 2-25 cm above it). */
 export function paddy(k, [x0, z0, x1, z1], { cell = 6, rice = 0.6 } = {}) {
-  const { r: R, props } = k;
+  const { r: R, props } = k; let xe = x0, ze = z0;
   for (let x = x0; x < x1; x += cell) for (let z = z0; z < z1; z += cell) {
-    const cx = x + cell / 2, cz = z + cell / 2, gy = k.ground(cx, cz);
-    const wet = !R.chance(rice);
-    props.push({ s: [cell - 0.5, 0.04, cell - 0.5], p: [cx, gy + 0.03, cz], m: wet ? MAT.plain : MAT.earth, c: wet ? shade(0x5e6e6a, R.range(0.9, 1.05)) : shade(0x5c5636, R.range(0.85, 1.12)) });
-    if (!wet) for (let q = 0; q < 6; q++) props.push({ form: 'rice', s: [cell * 0.86, 0.26, 0.25], p: [cx, gy + 0.12, cz - cell * 0.35 + q * cell * 0.14], c: shade(0x44702c, R.range(0.85, 1.1)) });
-    props.push({ s: [cell, 0.22, 0.45], p: [cx, k.ground(cx, z) + 0.1, z], m: MAT.cliff, c: shade(0x7a6a48, R.range(0.9, 1.05)) });      // grassy dikes
-    props.push({ s: [0.45, 0.22, cell], p: [x, k.ground(x, cz) + 0.1, cz], m: MAT.cliff, c: shade(0x7a6a48, R.range(0.9, 1.05)) });
+    xe = Math.max(xe, x + cell); ze = Math.max(ze, z + cell);
+    const cx = x + cell / 2, cz = z + cell / 2, gy = k.ground(cx, cz), wet = !R.chance(rice); R.next();
+    FIELDS.water.push([cx, gy + 0.05, cz, cell - 0.3, cell - 0.3, wet ? 1 : 0.55]);                                  // flooded: open water, or the crop standing in it
+    if (!wet) for (let q = 0; q < 6; q++) { const c = shade(0x44702c, R.range(0.85, 1.1)); for (const o of [0, 0.5]) props.push({ form: 'rice', s: [cell * 0.92, 0.27, 0.25], p: [cx, gy + 0.04, cz + (-0.42 + (q + o) * 0.155) * cell], r: [0, (q % 2 ? 0.03 : -0.03), 0], c }); }
+    R.next(); R.next();
   }
+  FIELDS.rects.push([x0, z0, xe, ze]);
+  // the dikes: one low trodden bank per line, turf on its shoulders
+  for (let x = x0; x <= xe + 0.01; x += cell) bank(k, [x, z0 - 0.3], [x, ze + 0.3], 0.24, 0.85, 0.42, 0x6e6040, { amp: 0.09 });
+  for (let z = z0; z <= ze + 0.01; z += cell) bank(k, [x0 - 0.3, z], [xe + 0.3, z], 0.23, 0.8, 0.42, 0x6e6040, { amp: 0.09 });
 }
 
 export function lotus(k, x, y, z, r = 4) {
@@ -302,10 +323,10 @@ export function rampart(k, pts, { h = 5, w = 6 } = {}) {
   const { r: R, props } = k;
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], Lg = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(bx - ax, bz - az);
+    bank(k, pts[i], pts[i + 1], h, w, w * 0.62);
     for (let d = 0; d < Lg; d += 3) {
       const l = Math.min(3.2, Lg - d + 0.2), x = ax + (bx - ax) * (d + l / 2) / Lg, z = az + (bz - az) * (d + l / 2) / Lg, gy = k.ground(x, z);
-      for (let c = 0; c < 3; c++) props.push({ s: [w * (1 - c * 0.22), h / 3 + 0.05, l], p: [x, gy + h / 6 + c * h / 3, z], r: [0, yaw, 0], m: MAT.earth, c: shade(0x8a6a48, R.range(0.85, 1.05) - c * 0.04) });
-      props.push({ s: [w * 0.58, 0.3, l], p: [x, gy + h + 0.1, z], r: [0, yaw, 0], m: MAT.cliff, c: shade(0x5a6a32, R.range(0.85, 1.1)) });   // grass crown
+      for (let c = 0; c < 4; c++) R.next();                                      // (the layout's draws stay in step)
       const cx = Math.cos(yaw), cz = -Math.sin(yaw);
       for (const sd of [-1, 1]) {
         props.push({ s: [0.22, 1.5, 0.22], p: [x + cx * sd * w * 0.26, gy + h + 0.85, z + cz * sd * w * 0.26], c: 0x4a3424 });
@@ -316,7 +337,7 @@ export function rampart(k, pts, { h = 5, w = 6 } = {}) {
 }
 
 /** Curved roof of dark tile: four sweeping slopes with lifted corners, a ridge beam along x with upturned ends. */
-function tileRoof(L, w, d, y, h, col = 0x4a3a34) {
+export function tileRoof(L, w, d, y, h, col = 0x4a3a34) {
   const rx = w * 0.24, lift = Math.min(0.9, h * 0.32);
   hipRoof(L, w, d, y, h, [rx, 0.06], shade(col, 1.25), MAT.tile, { sag: 1.45, lift, t: 0.22, n: 9 });
   L(0, y + h, 0, [1, 1, 1], form(shade(col, 0.95), (E) => {
@@ -330,7 +351,7 @@ function tileRoof(L, w, d, y, h, col = 0x4a3a34) {
 
 export function templeGate(k, x, z, yaw = 0, s = 1) {
   const gy = k.topAt(x, z), L = k.local(x, gy, z, yaw), RED = 0x9a2a1a;
-  L(0, 0.2, 0, [11 * s, 0.4, 3.6 * s], 0x7a7066);                                                           // stone base
+  L(0, 0.2, 0, [11 * s, 0.4, 3.6 * s], { m: MAT.block, c: 0x7a7066 });                                                           // stone base
   for (const cx of [-5, -1.7, 1.7, 5]) L(cx * s, 2.1 * s, 0, [0.5 * s, 3.8 * s, 0.5 * s], RED);              // columns
   L(0, 4.1 * s, 0, [11.4 * s, 0.4 * s, 1.4 * s], 0x6a2016);                                                 // lintel
   tileRoof(L, 6 * s, 4.2 * s, 4.3 * s, 1.7 * s);                                                            // middle bay, raised
@@ -350,7 +371,7 @@ export function shrine(k, x, z, yaw = 0, s = 1) {
 
 export function haystack(k, x, z, s = 1) {
   const gy = k.topAt(x, z), { r: R, props } = k;
-  props.push({ s: [1, 1, 1], p: [x, gy, z], r: [0, R.range(0, 3), 0], ...form(shade(0xc8a85a, R.range(0.85, 1.05)), (E) => lathe(E, [[1.15, 0], [1.32, 0.35], [1.3, 0.9], [1.12, 1.5], [0.8, 2.15], [0.42, 2.75], [0.1, 3.1]].map(([r, y]) => [r * s, y * s]), 18, (j) => 0.8 + j * 0.04), MAT.thatch) });
+  props.push({ s: [1, 1, 1], p: [x, gy, z], r: [0, R.range(0, 3), 0], ...form(shade(0xc8a85a, R.range(0.85, 1.05)), (E) => lathe(E, [[1.15, 0], [1.32, 0.35], [1.3, 0.9], [1.12, 1.5], [0.8, 2.15], [0.42, 2.75], [0.1, 3.1]].map(([r, y]) => [r * s, y * s]), 18, (j) => 0.8 + j * 0.04), MAT.straw) });
   props.push({ s: [0.12, 1.2 * s, 0.12], p: [x, gy + 3.2 * s, z], c: 0x5a4030 });
 }
 
@@ -412,8 +433,8 @@ export function dongSonHouse(out, x, y, z, yaw = 0, s = 1, { roof = 0x8a7448, wo
   for (const px of [-1, 1]) for (let pz = -1; pz <= 1.01; pz += 0.5) L(px * (W / 2 - 0.4 * s), FH / 2, pz * (D / 2 - 0.4 * s), [0.4 * s, FH, 0.4 * s], wood);   // piles
   L(0, FH / 2, 0, [0.4 * s, FH, 0.4 * s], wood);
   L(0, FH + 0.12, 0, [W + 0.6, 0.26, D + 0.4], shade(wood, 1.2));                          // deck
-  for (const sx of [-1, 1]) L(sx * W / 2, FH + WH / 2 + 0.25, 0, [0.16, WH, D], shade(wall, 0.95));   // low woven walls
-  for (const sz of [-1, 1]) L(0, FH + WH / 2 + 0.25, sz * D / 2, [W, WH, 0.16], wall);
+  for (const sx of [-1, 1]) L(sx * W / 2, FH + WH / 2 + 0.25, 0, [0.16, WH, D], { m: MAT.weave, c: shade(wall, 0.95) });   // low woven walls
+  for (const sz of [-1, 1]) L(0, FH + WH / 2 + 0.25, sz * D / 2, [W, WH, 0.16], { m: MAT.weave, c: wall });
   L(0, FH + 0.9 * s, -D / 2 - 0.1, [1.3 * s, 1.5 * s, 0.1], 0x1a120c);                        // doorway
   L(0, FH * 0.55, -D / 2 - 1.2 * s, [1.1 * s, 0.14, 2.6 * s], shade(wood, 1.1), [0.72, 0, 0]);   // ladder
   // saddle roof: along the ridge (local z) the ridge sags in the middle and lifts toward both gables; each slice is two
@@ -465,7 +486,7 @@ export function mantlet(k, x, z, yaw = 0, s = 1) {
   }
   for (let i = 0; i < 9; i++) {                                                                            // woven strips
     const y = 0.25 * s + i * H / 9;
-    L(0, y, 0.35 * s + y * 0.28, [W, H / 9 + 0.02, 0.12], shade(i % 2 ? 0x8a7a48 : 0x6e6438, R.range(0.8, 1.1)), [0.28, 0, 0]);
+    L(0, y, 0.35 * s + y * 0.28, [W, H / 9 + 0.02, 0.12], { m: MAT.weave, c: shade(i % 2 ? 0x8a7a48 : 0x7e7240, R.range(0.8, 1.1)) }, [0.28, 0, 0]);
   }
   if (R.chance(0.5)) for (let q = 0, N = R.int(2, 6); q < N; q++)                                          // arrows stuck in it
     L(R.range(-W * 0.4, W * 0.4), R.range(0.6, H) * s, 0.1, [0.03, 0.03, 0.8], 0x4a3524, [R.range(-0.2, 0.2), R.range(-0.3, 0.3), 0]);
@@ -488,7 +509,7 @@ export function ruinedStiltHouse(k, x, z, yaw = 0, s = 1) {
 
 export function timberHall(k, x, z, yaw = 0, s = 1) {
   const gy = k.topAt(x, z), L = k.local(x, gy, z, yaw), R = k.r, W = 15 * s, D = 9 * s, P = 1.0 * s, CH = 4.2 * s;
-  L(0, P / 2, 0, [W + 1.6, P, D + 1.6], 0x6a5440);                                                         // rammed-earth plinth
+  L(0, P / 2, 0, [W + 1.6, P, D + 1.6], { m: MAT.block, c: 0x6a5e50 });                                                         // rammed-earth plinth
   L(0, P + 0.03, 0, [W + 1.4, 0.08, D + 1.4], 0x7a6a56);
   for (let q = 0; q < 3; q++) L(0, (q + 1) * P / 3 / 2, -D / 2 - 0.8 - (2 - q) * 0.45, [4.4 * s, (q + 1) * P / 3, 0.45], shade(0x6a5440, 1 + q * 0.04));   // front steps
   for (let i = 0; i <= 5; i++) for (const sz of [-1, 1]) L(-W / 2 + i * W / 5, P + CH / 2, sz * D / 2, [0.42 * s, CH, 0.42 * s], 0x5a2416);   // columns
@@ -577,8 +598,7 @@ export function villageGate(k, x, z, yaw = 0, w = 8) {
   const gy = k.ground(x, z), L = k.local(x, gy, z, yaw), BR = 0x8a5a44, H = 4.6;
   for (const sx of [-1, 1]) {
     const px = sx * (w / 2 + 0.6);
-    L(px, H / 2, 0, [1.2, H, 1.2], shade(BR, 0.95)); L(px, 0.25, 0, [1.5, 0.5, 1.5], 0x6a6058);
-    for (let y = 0.8; y < H; y += 0.9) L(px, y, 0, [1.24, 0.06, 1.24], 0x5a3a2c);                       // mortar courses
+    L(px, H / 2, 0, [1.2, H, 1.2], { m: MAT.brick, c: shade(BR, 1.05) }); L(px, 0.25, 0, [1.5, 0.5, 1.5], 0x6a6058);
     L(px, H + 0.2, 0, [1.6, 0.3, 1.6], 0x4a3a34); L(px, H + 0.55, 0, [0.9, 0.5, 0.9], 0x4a3a34);
     L(px, H + 0.95, 0, [0.4, 0.4, 0.4], 0xc8a050);                                                   // a lotus-bud finial
   }
@@ -593,15 +613,14 @@ export function earthWall(k, pts, { h = 1.8, w = 2.4 } = {}) {
   const { r: R, props } = k;
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], Lg = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(bx - ax, bz - az);
+    bank(k, pts[i], pts[i + 1], h, w * 1.15, w * 0.55, 0x86684a);
     for (let d = 0; d < Lg; d += 2) {
       const l = Math.min(2.2, Lg - d + 0.2), x = ax + (bx - ax) * (d + l / 2) / Lg, z = az + (bz - az) * (d + l / 2) / Lg, gy = k.ground(x, z) - 0.15;
       const hh = h * R.range(0.85, 1.1);
-      props.push({ m: MAT.earth, s: [w, hh * 0.6, l], p: [x, gy + hh * 0.3, z], r: [0, yaw, 0], c: shade(0x8a6a48, R.range(0.85, 1.05)) });
-      props.push({ m: MAT.earth, s: [w * 0.7, hh * 0.42, l], p: [x, gy + hh * 0.8, z], r: [0, yaw, 0], c: shade(0x7a5c3e, R.range(0.85, 1.05)) });
-      props.push({ m: MAT.cliff, s: [w * 0.66, 0.16, l], p: [x, gy + hh + 0.05, z], r: [0, yaw, 0], c: shade(0x5e6a34, R.range(0.85, 1.1)) });
+      R.next(); R.next(); R.next();
       for (let q = 0; q < 6; q++) {                                                                  // the crest of stakes
         const t = (q + R.range(0.1, 0.9)) / 6 - 0.5, sx = x + Math.sin(yaw) * t * l, sz = z + Math.cos(yaw) * t * l, sh = R.range(0.9, 1.5);
-        props.push({ s: [0.12, sh, 0.12], p: [sx, gy + hh + sh / 2, sz], r: [R.range(-0.25, 0.25), 0, R.range(-0.25, 0.25)], c: shade(0x9a9450, R.range(0.8, 1.1)) });
+        props.push({ s: [0.12, sh, 0.12], p: [sx, gy + h * 0.94 + sh / 2 - 0.1, sz], r: [R.range(-0.25, 0.25), 0, R.range(-0.25, 0.25)], c: shade(0x9a9450, R.range(0.8, 1.1)) });
       }
     }
   }
@@ -627,7 +646,7 @@ export function granary(k, x, z, yaw = 0, s = 1) {
     L(px * (W / 2 - 0.3), FH * 0.62, pz * (D / 2 - 0.4), [0.7, 0.08, 0.7], 0x6a5038);              // rat guard
   }
   L(0, FH + 0.1, 0, [W + 0.3, 0.22, D + 0.3], 0x5e4430);
-  L(0, FH + 1.2 * s, 0, [W, 2.2 * s, D], shade(0xae9460, R.range(0.92, 1.05)));                      // woven walls
+  L(0, FH + 1.2 * s, 0, [W, 2.2 * s, D], { m: MAT.weave, c: shade(0xae9460, R.range(0.92, 1.05)) });                      // woven walls
   for (let q = -2; q <= 2; q++) L(q * W / 5, FH + 1.2 * s, 0, [0.06, 2.2 * s, D + 0.04], 0x7a6440);   // wall battens
   L(0, FH + 0.9 * s, -D / 2 - 0.04, [1.2 * s, 1.5 * s, 0.08], 0x3a2a1a);                            // hatch
   thatch(L, W + 1.8 * s, D + 2 * s, FH + 2.3 * s, 3.2 * s, 0xa88e52);
@@ -638,7 +657,7 @@ export function granary(k, x, z, yaw = 0, s = 1) {
  *  ridge ends, a flight of steps on its front (−local z). w × d: the terrace. */
 export function longHall(k, x, z, yaw = 0, { w = 22, d = 12, h = 0.9 } = {}) {
   const gy = k.ground(x, z), L = k.local(x, gy, z, yaw), RED = 0x8a2418, RD = 0x5a160e;
-  L(0, h / 2, 0, [w, h, d], 0x7a7066); L(0, h - 0.04, 0, [w + 0.2, 0.1, d + 0.2], 0x9a8e80);         // terrace + coping
+  L(0, h / 2, 0, [w, h, d], { m: MAT.block, c: 0x7a7066 }); L(0, h - 0.04, 0, [w + 0.2, 0.1, d + 0.2], 0x9a8e80);         // terrace + coping
   for (let q = 0; q < 3; q++) L(0, (h / 3) * (q + 0.5), -d / 2 - 0.45 * (3 - q), [6, (h / 3) * (q + 1), 0.45], shade(0x6a6058, 1 + q * 0.03));   // steps
   const CW = w - 3, CD = d - 3, top = h + 4.2;
   for (let i = 0; i <= 6; i++) for (const sz of [-1, 1]) L(-CW / 2 + (CW / 6) * i, h + 2.1, sz * CD / 2, [0.42, 4.2, 0.42], RED);
@@ -728,9 +747,15 @@ export function citadelGate(k, x, z, { pass = 7.2, depth = 10, h = 8, w = 22, ya
   // bastions: 0.5 m lifts, battered on the outer three faces (the passage side stays plumb), timber lacing every 4th lift
   for (const sx of [-1, 1]) for (let y = 0, row = 0; y < h - 0.01; y += 0.5, row++) {
     const bat = y * 0.07, lace = row % 4 === 3, wb = bw - bat, cx = sx * (pass / 2 + wb / 2);
-    L(cx, y + 0.25, 0, [wb, 0.5, D - bat * 2], lace ? shade(LACE, R.range(0.85, 1.1)) : { m: MAT.earth, c: shade(EARTH[R.int(0, 3)], R.range(0.95, 1.03)) });
+    if (lace) { const lc = shade(LACE, R.range(0.85, 1.1)); for (const sz of [-1, 1]) L(cx, y + 0.25, sz * (D / 2 - bat), [wb + 0.1, 0.22, 0.22], lc); L(sx * (pass / 2 + wb), y + 0.25, 0, [0.22, 0.22, D - bat * 2 + 0.1], lc); } else { R.int(0, 3); R.next(); }
     if (row % 3 === 1 && y > 1) for (let q = 0; q < 3; q++) L(cx + R.range(-wb / 3, wb / 3), y + 0.25, (D - bat * 2) / 2 + 0.02, [0.22, 0.2, 0.06], 0x2a1c14);   // putlog holes
   }
+  for (const sx of [-1, 1]) L(0, 0, 0, [1, 1, 1], form(EARTH[1], (E) => E.sheet(40, 14, (u, v) => {              // each bastion: one rammed mass, its faces worn
+    const y = v * h, bat = y * 0.07, wb = bw - bat, hx = wb / 2, hz = D / 2 - bat, P = 2 * (hx + hz) * 2, a = u * P; let x, z;
+    if (a < 2 * hx) { x = -hx + a; z = hz; } else if (a < 2 * hx + 2 * hz) { x = hx; z = hz - (a - 2 * hx); } else if (a < 4 * hx + 2 * hz) { x = hx - (a - 2 * hx - 2 * hz); z = -hz; } else { x = -hx; z = -hz + (a - 4 * hx - 2 * hz); }
+    const n = (noise3(x * 0.6 + sx * 9, y * 0.7, z * 0.6, 65) - 0.5) * 0.3, l = Math.hypot(x / hx, z / hz) || 1;
+    return [sx * (pass / 2) + sx * wb / 2 + x + (x / hx / l) * n, y, z + (z / hz / l) * n, 0, 0, 0.92 + 0.16 * v];
+  }), MAT.earth));
   // passage: jamb posts both sides every 2.5 m, a lintel and ceiling planks, the earth over it up to the wall walk
   const ph = Math.min(6, h - 1.6);
   for (let lz = -depth / 2 + 0.4; lz <= depth / 2; lz += 2.4) for (const sx of [-1, 1]) L(sx * (pass / 2 - 0.2), ph / 2, lz, [0.42, ph, 0.42], 0x3a2618);
@@ -759,7 +784,7 @@ export function citadelGate(k, x, z, { pass = 7.2, depth = 10, h = 8, w = 22, ya
     for (let lx = -hw / 2; lx <= hw / 2; lx += 1.1) L(lx, fy + 0.6, sz * (hd / 2 + 0.5), [0.1, 0.8, 0.1], 0x6a2016);
     L(0, fy + PH - 0.25, sz * hd / 2, [hw + 0.6, 0.4, 0.3], 0x5a2a1c);                                                     // lintel beam
   }
-  L(0, fy + PH * 0.55, 0, [hw - 1.2, PH * 0.9, hd - 1.4], shade(0xa48a58, R.range(0.92, 1.02)));                          // woven inner walls
+  L(0, fy + PH * 0.55, 0, [hw - 1.2, PH * 0.9, hd - 1.4], { m: MAT.weave, c: shade(0xa48a58, R.range(0.92, 1.02)) });                          // woven inner walls
   for (let i = 0; i < 3; i++) L(-hw / 3 + i * hw / 3, fy + PH * 0.5, hd / 2 - 0.68, [1.1, 1.6, 0.08], 0x24160e);           // dark openings
   tileRoof(L, hw * 1.32, hd * 1.6, fy + PH, 2.4);
   L(0, fy + PH + 2.95, 0, [hw * 0.5, 0.35, 0.5], 0x2c2a30);                                                               // ridge

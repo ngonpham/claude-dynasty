@@ -106,6 +106,7 @@ export default {
   },
   // morning: the sun low ahead-right, pale gold through mist; the haze lies thick in the valleys (dust = ground mist)
   sky: {
+    photo: { img: 'hoalu', u: 0.6074, gain: 1.5, haze: 0.55 },
     sunElev: 0.13, sunAz: 0.85, sunCore: [4.6, 4.0, 3.0],
     haze: 0xa2acb6, hazeWarm: 0xe0be8c, glow: 0xffe2b4, skyMid: 0xacb8c8, skyTop: 0x5878a4,
     hznSun: 0xffcc84, hznAway: 0xc8c6c0, cloudRose: 0xe6c0a2, cloudShade: 0x8a90a4, cloudLit: 0xfff0d0,
@@ -114,10 +115,11 @@ export default {
   fog: [30, 300],
   // key: the brazier by the citadel's court (the select officer's warm key); fill: the kings' pavilion faces the hero
   // with the sun behind it — a warm fill eases in on the royal approach
-  light: { hemi: [0xbccce4, 0x8a8058, 2.3], sun: [0xffe0b4, 3.9], rim: [0xffc890, 1.3], dir: [0.62, 0.52, 0.58], fire: 0xff9a4a, key: [-9, -142], fill: [150, 182, 1.2] },
+  light: { hemi: [0xbccce4, 0x8a8058, 2.3], sun: [0xffe6c6, 3.7], rim: [0xffc890, 1.3], dir: [0.62, 0.52, 0.58], fire: 0xff9a4a, key: [-9, -142], fill: [150, 182, 1.2] },
   post: { exposure: 1.24, sat: 1.18, rays: 1.0, rayTint: [1.0, 0.84, 0.58], bloom: 0.6, highTint: [1.1, 1.02, 0.84], shadowTint: [0.8, 0.94, 1.2] },
   castle: null,
   terrain: {
+    soil: { packed: 0x94826c, stony: 0x786754, turf: 0x566430, pave: 0x908c82 }, puddles: 0.14,
     pave: (x, z) => (Math.hypot(x, z + 150) < 12 ? 0.55 : 0)                  // the citadel's court
       + (z > -80 && z < -44 && Math.abs(x) < 14 ? 0.45 : 0)                   // the worn yard before the gate
       + (Math.hypot(x, z - 178) < 13 ? 0.6 : 0),                              // the royal parade ground

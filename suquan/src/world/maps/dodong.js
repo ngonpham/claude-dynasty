@@ -99,17 +99,19 @@ export default {
     fords: [[-5, 5, -1.2]], stones: 0, tint: { deep: 0x0c1216, shallow: 0x2a3430, sun: [0.85, 0.5, 0.3] } },
   // stormy dusk: the sun a smouldering slot under the cloud deck up the field (behind the citadel), slate haze close in
   sky: {
+    photo: { img: 'dodong', u: 0.52, gain: 0.42, tint: 0xd8dcf0, haze: 0.6, sun: 0.5 },
     sunElev: 0.03, sunAz: 0.2, sunCore: [2.4, 1.35, 0.7],
     haze: 0x434858, hazeWarm: 0x7a5244, glow: 0xb87048, skyMid: 0x363a4a, skyTop: 0x0e1016,
     hznSun: 0xd0703a, hznAway: 0x4c3c46, cloudRose: 0x5e3e3e, cloudShade: 0x15171f, cloudLit: 0xa86c4c,
     dust: [10, 42, 1.4, 0.07], dustLit: 0x6e5248, dustShade: 0x2e3242, apCool: 0x4e566e,
   },
   fog: [24, 215],
-  light: { hemi: [0x66708a, 0x2e2622, 2.0], sun: [0xd88a58, 1.7], rim: [0xc87a4a, 1.1], dir: [0.25, 0.55, 0.8], fire: 0xff7a30,
+  light: { hemi: [0x66708a, 0x2e2622, 2.0], sun: [0xd2a586, 1.4], rim: [0xc87a4a, 1.1], dir: [0.25, 0.55, 0.8], fire: 0xff7a30,
     fill: [-400, -390, 0.7] },
   post: { exposure: 1.55, sat: 1.06, bloom: 0.75, rays: 0.35, rayTint: [1.0, 0.62, 0.36], shadowTint: [0.8, 0.9, 1.2], highTint: [1.12, 0.98, 0.84] },
   castle: null,
   terrain: {
+    soil: { packed: 0x6e5e4c, stony: 0x5a4d40, turf: 0x465028, mud: 0x3c3226 }, puddles: 0.62, wet: 0.72,
     pave: (x, z) => -0.5 + (Math.hypot(x - DUEL[0], z - DUEL[1]) < 13 ? 1.1 : 0)                   // country tracks; the dueling ground
       + (Math.hypot(x, z + 172) < 9 ? 0.6 : 0),                                                     // the camp's muster square
     bare: (x, z) => inPool(x, z, 1) || (z < -150 && Math.abs(x) < 34) || (z > 130 && z < 192 && Math.abs(x) < 33)

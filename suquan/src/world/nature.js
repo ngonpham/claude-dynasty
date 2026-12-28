@@ -1,128 +1,159 @@
-// Natural materials for the scenery: photographic surfaces (world/tex, tools/nature_tex.py) laid over the vertex colours
-// of the merged props, terrain and trees. Geometry built by core/voxel.js carries, per vertex, uv (metres, v along the
-// grain) and aMat, the surface: MAT below. patchNatural(material) teaches a MeshStandardMaterial to read them;
-// patchTree(root) does it for a whole map set (world.js, after every load). Surfaces keep the palette of the maps: the
-// image is divided by its own mean and multiplies the vertex colour.
+// Natural materials for the scenery: scanned surfaces (world/surface.js) and leaf cut-outs (world/tex) laid over the vertex
+// colours of the merged props, terrain and trees. Geometry built by core/voxel.js carries, per vertex, uv (metres, v along
+// the grain) and aMat, the surface: MAT below. patchNatural(material) teaches a MeshStandardMaterial to read them;
+// patchTree(root) does it for a whole map set (world.js, after every load). Surfaces keep the palette of the maps: a scan
+// is divided by its own mean and multiplies the vertex colour.
 import * as THREE from 'three';
+import { LAYER, SURF, SURF_GLSL, loadSurfaces } from './surface.js';
+import { NOISE_GLSL } from 'engine/world/sky.js';
 
-export const MAT = { plain: 0, wood: 1, rock: 2, leaf: 3, bamboo: 4, thatch: 5, tuft: 6, tile: 7, earth: 8, cliff: 9 };
-// mean linear colour of each image (printed by tools/nature_tex.py)
-const MEAN = { dirt: [0.3857, 0.274, 0.182], grass: [0.1607, 0.1795, 0.0745], rock: [0.2317, 0.2144, 0.1869], pave: [0.2424, 0.1965, 0.1504],
-  wood: [0.21, 0.1784, 0.1437], leaf: [0.1059, 0.1791, 0.0504], bamboo: [0.1546, 0.1972, 0.0705], tuft: [0.1735, 0.1745, 0.0742] };
-export const mean = (k) => `vec3(${MEAN[k].join(', ')})`;
+export const MAT = { plain: 0, wood: 1, rock: 2, leaf: 3, bamboo: 4, thatch: 5, tuft: 6, tile: 7, earth: 8, cliff: 9, plank: 10, weave: 11, poles: 12, bark: 13, brick: 14, block: 15, turf: 16, water: 17, crown: 18, trunk: 19, crop: 20, canvas: 21, char: 22, straw: 23, iron: 24 };
+/** What the dressing tells the ground crew (world.js plants after the set is up): paddies [x0, z0, x1, z1], water sheets [x, y, z, w, d]. */
+export const FIELDS = { rects: [], water: [] };
 
 const DOM = typeof document !== 'undefined', manager = new THREE.LoadingManager();
 let done; const all = new Promise((r) => { done = r; });
 manager.onLoad = done;
-const tex = (file) => {
+/** An image under world/tex, counted by natureReady(). */
+export const texture = (file, srgb = true) => {
   if (!DOM) return new THREE.Texture();                                        // node checks import the maps without a page
   const t = new THREE.TextureLoader(manager).load(new URL(`./tex/${file}`, import.meta.url).href);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 8;
   return t;
 };
-/** The shared images. Never disposed with a map: materials hold them as closure uniforms. */
-export const TEX = Object.fromEntries(Object.keys(MEAN).map((k) => [k, tex(k + (k === 'leaf' || k === 'bamboo' || k === 'tuft' ? '.webp' : '.jpg'))]));
-/** Resolves once every image is in (or after 8 s: the game never waits for scenery). */
-export const natureReady = () => (DOM ? Promise.race([all, new Promise((r) => setTimeout(r, 8000))]) : Promise.resolve());
+/** The shared cut-outs. Never disposed with a map: materials hold them as closure uniforms. */
+export const TEX = { bamboo: texture('bamboo.webp'), crown: texture('flora.a.webp'), crop: texture('grass.a.webp') };
+const crownN = { value: texture('flora.n.jpg', false) };
+export const grassTex = { value: TEX.crop };
+let scans = null;
+/** Start the surface scans (world.js: once the renderer is up). */
+export const startScans = (renderer) => (scans = loadSurfaces(renderer));
+/** Resolves once every image is in (or after 20 s: the game never waits longer for scenery). */
+export const natureReady = () => (DOM ? Promise.race([Promise.all([all, scans]), new Promise((r) => setTimeout(r, 20000))]) : Promise.resolve());
 
-const U = Object.fromEntries(Object.entries(TEX).map(([k, value]) => ['tN' + k, { value }]));
-const CUT = ['leaf', 'bamboo', 'tuft'].map((k) => `${k === 'leaf' ? '' : 'else '}if (nM == ${MAT[k]}) nC = texture2D(tN${k}, vNuv);`).join('\n');
-const FOLIAGE = `(nM == ${MAT.leaf} || nM == ${MAT.bamboo} || nM == ${MAT.tuft})`;
-/** Relief: surface normal N tilted by the height steps dh (m) one pixel right / up (heights resampled there, never
- *  dFdx of a height: that is constant over 2 × 2 pixels and reads as stipple); vP = view position. */
-export const BUMP_GLSL = /* glsl */`
-  vec3 nBump(vec3 vP, vec3 N, vec2 dh) {
-    vec3 sX = dFdx(vP), sY = dFdy(vP), R1 = cross(sY, N), R2 = cross(N, sX);
-    float det = dot(sX, R1);
-    return normalize(abs(det) * N - sign(det) * (dh.x * R1 + dh.y * R2));
+const U = { tNcrownN: crownN, ...Object.fromEntries(Object.entries(TEX).map(([k, value]) => ['tN' + k, { value }])), ...SURF };
+/** Wind clock and rain (0 dry … 1 soaked) of the current map. */
+export const WIND = { value: 0 }, WET = { value: 0 };
+const CUT = ['crown', 'bamboo', 'crop'].map((k) => `${k === 'crown' ? '' : 'else '}if (nM == ${MAT[k]}) nC = texture2D(tN${k}, vNuv);`).join('\n');
+const FOLIAGE = `(nM == ${MAT.crown} || nM == ${MAT.bamboo} || nM == ${MAT.crop})`;
+/** Cut-out edge for alpha to coverage: far mips lose coverage, so alpha is lifted with the mip level; px = texture size. */
+export const CUT_GLSL = /* glsl */`
+  float cutA(float a, vec2 uv, float px) {
+    vec2 d = max(abs(dFdx(uv)), abs(dFdy(uv))) * px; a *= 1.0 + 0.28 * max(0.0, log2(max(d.x, d.y)));
+    return clamp((a - 0.45) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0);
   }`;
-/** Triplanar sample: a surface image over any shape, at s metres per tile. */
-export const TRI_GLSL = /* glsl */`
-  vec3 nTri(sampler2D t, vec3 p, vec3 n, float s) {
-    vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z; p /= s;
-    return texture2D(t, p.zy).rgb * w.x + texture2D(t, p.xz).rgb * w.y + texture2D(t, p.xy).rgb * w.z;
-  }`;
-const LUM = 'vec3(0.3, 0.55, 0.15)';
+/** World normal → the view-space `normal` of a standard material. */
+export const toView = (n) => `normalize((viewMatrix * vec4(${n}, 0.0)).xyz)`;
 
 export function patchNatural(mat) {
   if (mat.userData.natural) return mat;
   mat.userData.natural = true;
-  mat.flatShading = false; mat.side = THREE.DoubleSide; mat.shadowSide = THREE.DoubleSide;
+  mat.flatShading = false; mat.side = THREE.DoubleSide; mat.shadowSide = THREE.DoubleSide; mat.alphaToCoverage = true;
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => 'natural|' + key;
   mat.onBeforeCompile = function (sh, r) {
     prev.call(this, sh, r);
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U, { uWindT: WIND, uWet: WET });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aMat;\n#if !defined(USE_UV) && !defined(USE_MAP)\n#endif\nvarying vec2 vNuv; varying float vNmat; varying vec3 vNp; varying vec3 vNn;')
+      .replace('#include <common>', '#include <common>\nattribute float aMat; uniform float uWindT;\nvarying vec2 vNuv; flat varying float vNmat; varying vec3 vNp; varying vec3 vNn;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vNuv = uv; vNmat = aMat;
         vec4 nWp = vec4(transformed, 1.0); vec3 nWn = objectNormal;
         #ifdef USE_INSTANCING
           nWp = instanceMatrix * nWp; nWn = mat3(instanceMatrix) * nWn;
         #endif
-        vNp = (modelMatrix * nWp).xyz; vNn = mat3(modelMatrix) * nWn;`);
+        vNp = (modelMatrix * nWp).xyz; vNn = mat3(modelMatrix) * nWn;
+        if (aMat > 3.5 && aMat < 4.5 || aMat > 17.5 && aMat < 18.5 || aMat > 19.5) {              // leaves stir
+          float gw = sin(uWindT * 1.7 + vNp.x * 0.35 + vNp.z * 0.21) * 0.6 + sin(uWindT * 4.1 + vNp.x * 1.3 + vNp.y * 0.9) * 0.3;
+          transformed += vec3(0.7, 0.12, 0.5) * gw * (aMat > 19.5 ? 0.08 * (fract(uv.y * 2.0 - 0.001)) : 0.05);
+        }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vNuv; varying float vNmat; varying vec3 vNp; varying vec3 vNn;
-        uniform sampler2D ${Object.keys(U).join(', ')};
-        ${BUMP_GLSL} ${TRI_GLSL}
-        // relief height (m) of surface m at (uv, world position)
-        float nHgt(int m, vec2 q, vec3 p, vec3 n) {
-          if (m == ${MAT.wood}) return dot(texture2D(tNwood, q * vec2(0.7, 0.42)).rgb, ${LUM}) * 0.03;
-          if (m == ${MAT.rock}) return dot(nTri(tNrock, p, n, 2.6), ${LUM}) * 0.08;
-          if (m == ${MAT.earth}) return dot(nTri(tNdirt, p, n, 3.0), ${LUM}) * 0.07;
-          if (m == ${MAT.thatch}) return dot(texture2D(tNwood, q * vec2(2.6, 0.35)).rgb, ${LUM}) * 0.09 - fract(q.y / 0.62) * 0.03;
-          if (m == ${MAT.tile}) return sin(3.1416 * fract(q.x / 0.24 + 0.5 * step(1.0, mod(q.y / 0.34, 2.0)))) * 0.03 - fract(q.y / 0.34) * 0.025;
-          if (m == ${MAT.cliff}) return dot(nTri(tNrock, p, n, 7.5), ${LUM}) * 0.42 + dot(nTri(tNrock, p + 3.1, n, 2.3), ${LUM}) * 0.12;
-          return 0.0;
+        varying vec2 vNuv; flat varying float vNmat; varying vec3 vNp; varying vec3 vNn;
+        uniform sampler2D tNcrown, tNcrownN, tNbamboo, tNcrop; uniform float uWet, uWindT;
+        vec3 nWnrm; float nRgh; int nM; float nCav;
+        ${NOISE_GLSL.replaceAll('dw', 'nz')} ${CUT_GLSL} ${SURF_GLSL}
+        float fbmW(vec2 p) { return nzNoise(p * 1.7 + uWindT * vec2(0.35, 0.22)) * 0.09 + nzNoise(p * 5.3 - uWindT * vec2(0.5, 0.8)) * 0.03 + nzNoise(p * 13.0 + uWindT * 1.3) * 0.008; }
+        // a scan laid along the prop's own uv; rot: the scan's grain runs across (planks)
+        Srf nUv(int l, vec2 q, vec3 n, float k, bool rot, float amp) {
+          q /= k; if (rot) q = q.yx;
+          vec2 dx = dFdx(q), dy = dFdy(q); Srf s = sUv(l, q, dx, dy);
+          vec3 pX = dFdx(vNp), pY = dFdy(vNp), R1 = cross(pY, n), R2 = cross(n, pX), T = R1 * dx.x + R2 * dy.x, B = R1 * dx.y + R2 * dy.y;
+          float m = max(dot(T, T), dot(B, B)); nWnrm = m > 0.0 ? normalize(n + (T * s.n.x + B * s.n.y) * inversesqrt(m) * amp) : n;
+          return s;
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        int nM = int(vNmat + 0.5);
+        nM = int(vNmat + 0.5); nWnrm = normalize(vNn) * (gl_FrontFacing ? 1.0 : -1.0); nRgh = -1.0; nCav = 1.0;
+        vec3 nG = nWnrm; float nMac = nzNoise(vNp.xz * 0.23 + vNp.y * 0.31) * 0.6 + nzNoise(vNp.zx * 0.9 - vNp.y * 1.1) * 0.4;
         if ${FOLIAGE} {
           vec4 nC = vec4(1.0);
           ${CUT}
-          if (nC.a < 0.42) discard;
-          vec3 nT = clamp(diffuseColor.rgb / vec3(0.09, 0.16, 0.04), 0.35, 1.9);   // the prop's own green, as a tint
-          diffuseColor.rgb = nC.rgb * 0.72 * mix(vec3(1.0), nT, nM == ${MAT.tuft} ? 0.9 : 0.6);
-        } else if (nM == ${MAT.wood}) {
-          vec3 d = texture2D(tNwood, vNuv * vec2(0.7, 0.42)).rgb / ${mean('wood')};
-          diffuseColor.rgb *= mix(vec3(1.0), d, 0.8);
-        } else if (nM == ${MAT.rock}) {
-          vec3 d = nTri(tNrock, vNp, normalize(vNn), 2.6) / ${mean('rock')};
-          diffuseColor.rgb *= mix(vec3(1.0), d, 0.85);
-        } else if (nM == ${MAT.earth}) {
-          vec3 d = nTri(tNdirt, vNp, normalize(vNn), 3.0) / ${mean('dirt')};
-          diffuseColor.rgb *= d;
-        } else if (nM == ${MAT.thatch}) {
-          float d = dot(texture2D(tNwood, vNuv * vec2(2.6, 0.35)).rgb / ${mean('wood')}, ${LUM});
-          float c = fract(vNuv.y / 0.62 + 0.08 * d);
-          diffuseColor.rgb *= (0.35 + 0.65 * d * d) * mix(1.12, 0.62, smoothstep(0.72, 1.0, c));
-        } else if (nM == ${MAT.tile}) {
-          float c = fract(vNuv.y / 0.34), x = fract(vNuv.x / 0.24 + 0.5 * step(1.0, mod(vNuv.y / 0.34, 2.0)));
-          float b = sin(3.1416 * x), d = dot(texture2D(tNrock, vNuv * 0.4).rgb / ${mean('rock')}, ${LUM});
-          diffuseColor.rgb *= (0.5 + 0.6 * b) * mix(1.1, 0.6, smoothstep(0.8, 1.0, c)) * (0.7 + 0.3 * d);
-        } else if (nM == ${MAT.cliff}) {
-          vec3 n = normalize(vNn);
-          vec3 a = nTri(tNrock, vNp, n, 7.5) / ${mean('rock')}, f = nTri(tNrock, vNp + 3.1, n, 2.3) / ${mean('rock')};
-          vec3 d = a * mix(vec3(1.0), f, 0.55);
-          float gr = smoothstep(0.62, 0.82, n.y + (dot(a, ${LUM}) - 1.0) * 0.25);                    // grass holds on the ledges
-          vec3 g = texture2D(tNgrass, vNp.xz / 4.0).rgb * mix(0.75, 1.15, texture2D(tNdirt, vNp.xz / 37.0).g * 1.6);
-          diffuseColor.rgb = mix(diffuseColor.rgb * d, g, gr);
+          diffuseColor.a = cutA(nC.a, vNuv, nM == ${MAT.bamboo} ? 1024.0 : 2048.0); if (diffuseColor.a < 0.02) discard;
+          if (nM == ${MAT.crown}) {                                               // the leaves' own normals over the crown's
+            diffuseColor.rgb = nC.rgb * diffuseColor.rgb * 1.15; vec3 n0 = normalize(vNn), tn = texture2D(tNcrownN, vNuv).xyz * 2.0 - 1.0;
+            vec2 dx = dFdx(vNuv), dy = dFdy(vNuv); vec3 pX = dFdx(vNp), pY = dFdy(vNp), cn = normalize(cross(pX, pY)); if (dot(cn, n0) < 0.0) cn = -cn;
+            vec3 R1 = cross(pY, cn), R2 = cross(cn, pX), T = R1 * dx.x + R2 * dy.x, B = R1 * dx.y + R2 * dy.y; float m = max(dot(T, T), dot(B, B));
+            if (m > 0.0) nWnrm = normalize(n0 * 1.1 + (T * tn.x + B * tn.y) * inversesqrt(m) * 0.75);
+          } else { vec3 nT = clamp(diffuseColor.rgb / vec3(0.09, 0.16, 0.04), 0.35, 1.9); diffuseColor.rgb = nC.rgb * vec3(0.5, 0.6, 0.42) * mix(vec3(1.0), nT, 0.5); nWnrm = normalize(vNn); }   // the prop's own green, as a tint
+        } else if (nM > 0) {
+          Srf s; int L = 0; float ds = length(cameraPosition - vNp);
+          if (nM == ${MAT.wood}) { s = nUv(L = ${LAYER.grain}, vNuv, nG, 1.0, false, 1.3); s.a = mix(vec3(1.0), s.a, 0.85) * (0.8 + 0.4 * nMac); }
+          else if (nM == ${MAT.plank}) { s = nUv(L = ${LAYER.plank}, vNuv, nG, 1.0, true, 1.2); s.a *= 0.8 + 0.4 * nMac; }
+          else if (nM == ${MAT.thatch}) {
+            s = nUv(L = ${LAYER.thatch}, vNuv + vec2(0.0, 0.03) * nzNoise(vNuv * 9.0), nG, 1.0, false, 1.5);
+            float c = fract(vNuv.y / 0.74 + 0.06 * nzNoise(vec2(vNuv.x * 7.0, 3.0)));                     // the courses' cut ends, shaded under
+            s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.4) * (0.55 + 0.6 * s.h) * mix(1.12, 0.5, smoothstep(0.86, 1.0, c)) * (0.72 + 0.5 * nMac);
+          }
+          else if (nM == ${MAT.tile}) { s = nUv(L = ${LAYER.tile}, vNuv, nG, 1.0, false, 1.6); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.35) * mix(0.35, 1.25, s.h) * (0.75 + 0.45 * nMac); s.a = mix(s.a, vec3(0.8, 1.1, 0.5) * 0.7, 0.45 * smoothstep(0.62, 0.8, nMac) * (1.0 - s.h)); }
+          else if (nM == ${MAT.weave}) { s = nUv(L = ${LAYER.weave}, vNuv, nG, 1.0, false, 1.0); s.a *= 0.75 + 0.45 * nMac; }
+          else if (nM == ${MAT.poles}) { s = nUv(L = ${LAYER.poles}, vNuv, nG, 1.0, false, 1.0); s.a *= 0.8 + 0.4 * nMac; }
+          else if (nM == ${MAT.trunk}) { s = sTri(L = ${LAYER.bark}, vNp, nG, 1.3, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.33))), s.a, 0.6); }
+          else if (nM == ${MAT.water}) {                                           // still paddy water over dark silt: the sky in it, broken by a breath of wind
+            vec2 q = vNp.xz; float e = 0.08, r0 = fbmW(q); nWnrm = normalize(vec3(r0 - fbmW(q + vec2(e, 0.0)), 1.0, r0 - fbmW(q + vec2(0.0, e))) * vec3(0.55, 1.0, 0.55)); L = ${LAYER.mud}; s = sUv(L, q, dFdx(q), dFdy(q)); s.a = mix(vec3(1.0), s.a, 0.5) * (0.6 + 0.6 * nMac); s.h = 1.0; }
+          else if (nM == ${MAT.canvas}) {                                          // sailcloth: weave close by, creases and grime
+            s = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.8); L = ${LAYER.weave}; vec2 q = vNuv; float cr = nzNoise(q * vec2(2.2, 0.7) + 5.0) * 0.6 + nzNoise(q * vec2(5.0, 1.6)) * 0.4;
+            s.a = vec3(0.72 + 0.5 * cr) * (0.8 + 0.4 * nMac) * (1.0 - 0.35 * smoothstep(0.5, 0.0, vNuv.y) * nMac); if (ds < 14.0) s.a *= 0.92 + 0.16 * (0.5 + 0.5 * sin(q.x * 900.0) * sin(q.y * 900.0)) * (1.0 - ds / 14.0);
+            nWnrm = normalize(nG + vec3(nzNoise(q * 2.4) - 0.5, 0.0, nzNoise(q * 2.4 + 9.0) - 0.5) * 0.5); }
+          else if (nM == ${MAT.char}) { s = nUv(L = ${LAYER.plank}, vNuv, nG, 0.8, true, 1.8); float ck = nzNoise(vNuv * vec2(9.0, 5.0)); s.a = vec3(0.75 + 0.5 * dot(s.a, vec3(0.33))) * mix(0.45, 1.5, smoothstep(0.35, 0.8, ck)) * (0.8 + 0.8 * smoothstep(0.62, 0.8, nMac)); }   // charred: scaled black, grey ash
+          else if (nM == ${MAT.straw}) { s = nUv(L = ${LAYER.thatch}, vNuv, nG, 1.0, false, 1.4); s.a = vec3(dot(s.a, vec3(0.33))) * (0.6 + 0.6 * s.h) * (0.75 + 0.5 * nMac); }
+          else if (nM == ${MAT.iron}) { vec3 n2; s = sTri(L = ${LAYER.rock}, vNp, nG, 0.35, n2); nWnrm = normalize(mix(nG, n2, 0.35)); s.a = mix(vec3(1.0), s.a, 0.5) * mix(vec3(1.0), vec3(1.7, 1.0, 0.6), 0.5 * smoothstep(0.5, 0.75, nMac)); }
+          else if (nM == ${MAT.bark}) { s = nUv(L = ${LAYER.bark}, vNuv, nG, 1.6, false, 1.4); }
+          else if (nM == ${MAT.brick}) { s = sTri(L = ${LAYER.brick}, vNp, nG, 1.0, nWnrm); s.a *= 0.7 + 0.55 * nMac; }
+          else if (nM == ${MAT.block}) { s = sTri(L = ${LAYER.block}, vNp, nG, 1.0, nWnrm); s.a *= 0.75 + 0.45 * nMac; }
+          else if (nM == ${MAT.earth}) {
+            vec3 n2; s = sTri(L = ${LAYER.clay}, vNp, nG, 1.5, nWnrm); { Srf f = sTri(${LAYER.clay}, vNp.zyx * vec3(0.83, 1.0, 0.83) + 7.3, nG.zyx, 0.93, n2); float k = smoothstep(0.38, 0.62, nzNoise(vNp.xz * 0.31 + vNp.y * 0.5)); s.a = mix(s.a, f.a, k); s.h = mix(s.h, f.h, k); }   // two lays of the scan, no repeat
+            s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.5);
+            // rammed courses a hand-span and a half high, weather streaks from the crown, damp and moss at the foot
+            float cy = vNp.y / 0.42 + 0.25 * nzNoise(vNp.xz * 0.4), cr = fract(cy), up = smoothstep(0.75, 0.3, abs(nG.y));
+            s.a *= mix(1.0, (0.86 + 0.28 * nzHash(vec2(floor(cy), 3.0))) * mix(0.62, 1.0, smoothstep(0.0, 0.09, min(cr, 1.0 - cr))), up);
+            s.a *= mix(1.0, 0.66 + 0.5 * nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.3, vNp.y * 0.18)), up) * (0.8 + 0.4 * nMac);
+            float tp = smoothstep(0.7, 0.93, nG.y + (s.h - 0.5) * 0.3 + (nMac - 0.5) * 0.5);                 // turf on what lies flat
+            if (tp > 0.01) { Srf g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.105, 0.03), tp); s.a = mix(s.a, g.a, tp); }
+          }
+          else if (nM == ${MAT.turf}) { s = sTri(L = ${LAYER.turf}, vNp, nG, 1.0, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.6) * (0.7 + 0.6 * nMac); }
+          else if (nM == ${MAT.cliff}) {
+            vec3 n2; s = sTri(L = ${LAYER.cliff}, vNp, nG, 1.9, nWnrm);                                       // big fractured beds…
+            if (ds < 60.0) { Srf f = sTri(${LAYER.rock}, vNp + 3.1, nG, 1.0, n2); float k = 1.0 - smoothstep(30.0, 60.0, ds); s.a *= mix(vec3(1.0), f.a, 0.6 * k); nWnrm = normalize(nWnrm + (n2 - nG) * 0.8 * k); }   // …with a weathered skin near by
+            s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.45); s.a = pow(s.a, vec3(1.25)) * (0.55 + 0.55 * s.h);
+            float run = nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 0.9, vNp.y * 0.05)) * 0.65 + nzNoise(vec2((abs(nG.x) > abs(nG.z) ? vNp.z : vNp.x) * 2.7, vNp.y * 0.12)) * 0.35;
+            s.a *= mix(1.0, mix(0.42, 1.12, smoothstep(0.34, 0.62, run)), smoothstep(0.75, 0.35, abs(nG.y)));   // black algae runs down the faces
+            float gr = smoothstep(0.52, 0.78, nG.y + (s.h - 0.5) * 0.35 + (nMac - 0.5) * 0.45), ms = 0.55 * smoothstep(0.5, 0.75, nMac) * smoothstep(-0.2, 0.5, nG.y) * (1.0 - gr);
+            Srf g = sUv(${LAYER.turf}, vNp.xz, dFdx(vNp.xz), dFdy(vNp.xz));                                   // turf holds on the ledges, moss below it
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.1, 0.028), max(gr, ms)); s.a = mix(s.a, mix(g.a, vec3(1.0), 0.3) * (0.65 + 0.6 * nMac), gr);
+          }
+          else { vec3 n2; s = sTri(L = ${LAYER.rock}, vNp, nG, 1.0, nWnrm); s.a = mix(vec3(dot(s.a, vec3(0.3, 0.55, 0.15))), s.a, 0.6) * (0.75 + 0.4 * nMac); }
+          diffuseColor.rgb *= s.a; nCav = 0.55 + 0.45 * smoothstep(0.0, 0.5, s.h);
+          nRgh = clamp(sRough[L] + 0.12 * (0.5 - s.h), 0.2, 1.0);
+          float wet = uWet * smoothstep(-0.2, 0.5, nG.y + 0.45); diffuseColor.rgb *= 1.0 - 0.38 * wet; nRgh = mix(nRgh, 0.38, wet * 0.8); if (nM == ${MAT.water}) nRgh = 0.06; if (nM == ${MAT.iron}) nRgh = 0.55;
         }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (nRgh > 0.0) roughnessFactor = nRgh;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if ${FOLIAGE} normal = normalize(vNormal);                              // leaf cards: lit as the crown they make up
-        else if (nM > 0 && vViewPosition.z < 45.0) {
-          vec3 gN = normalize(vNn), pX = dFdx(vNp), pY = dFdy(vNp); vec2 uX = dFdx(vNuv), uY = dFdy(vNuv);
-          float h0 = nHgt(nM, vNuv, vNp, gN);
-          vec2 dh = vec2(nHgt(nM, vNuv + uX, vNp + pX, gN), nHgt(nM, vNuv + uY, vNp + pY, gN)) - h0;
-          normal = nBump(-vViewPosition, normal, dh * (1.0 - smoothstep(20.0, 45.0, vViewPosition.z)));
-        }`)
-      // leaves, earth and stone are dull: the default 4 % sheen is as bright as a dark leaf and frosts it under the moon
+        if (nM > 0) normal = ${toView('nWnrm')};`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        { float nS = ${FOLIAGE} ? 0.15 : nM == ${MAT.cliff} || nM == ${MAT.earth} || nM == ${MAT.thatch} ? 0.3 : 1.0; material.specularColor *= nS; material.specularColorBlended *= nS; }`)
+        { float nS = ${FOLIAGE} ? 0.25 : nM == 0 ? 1.0 : nCav; material.specularColor *= nS; material.specularColorBlended *= nS; }`)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif (nM > 0) { reflectedLight.indirectDiffuse *= nCav; reflectedLight.indirectSpecular *= nCav; }')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if ${FOLIAGE} totalEmissiveRadiance += diffuseColor.rgb * vec3(0.09, 0.09, 0.05);   // light through the leaves`);
+        if ${FOLIAGE} totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.06, 0.02);   // light through the leaves`);
   };
   mat.needsUpdate = true;
   return mat;
@@ -137,7 +168,7 @@ function depthMaterial() {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMat; varying vec2 vNuv; varying float vNmat;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvNuv = uv; vNmat = aMat;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vNuv; varying float vNmat; uniform sampler2D tNleaf, tNbamboo, tNtuft;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vNuv; varying float vNmat; uniform sampler2D tNcrown, tNbamboo, tNcrop;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         int nM = int(vNmat + 0.5); vec4 nC = vec4(1.0);
         ${CUT}
@@ -146,11 +177,34 @@ function depthMaterial() {
   return depth;
 }
 
+/** Split a big merged mesh into ground cells of `cell` m (children of the emptied mesh), so the camera and the shadow box
+ *  only draw what they see. */
+export function cells(o, cell = 26) {
+  const g = o.geometry, P = g.attributes.position.array, ix = g.index.array, by = new Map(), names = Object.keys(g.attributes);
+  for (let t = 0; t < ix.length; t += 3) {
+    const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3, k = Math.floor((P[a] + P[b] + P[c]) / 3 / cell) * 4096 + Math.floor((P[a + 2] + P[b + 2] + P[c + 2]) / 3 / cell);
+    let l = by.get(k); if (!l) by.set(k, l = []); l.push(ix[t], ix[t + 1], ix[t + 2]);
+  }
+  for (const l of by.values()) {
+    const map = new Map(), idx = new Uint32Array(l.length); let n = 0;
+    for (let i = 0; i < l.length; i++) { let v = map.get(l[i]); if (v === undefined) map.set(l[i], v = n++); idx[i] = v; }
+    const h = new THREE.BufferGeometry(), old = [...map.keys()];
+    for (const k of names) { const A = g.attributes[k], s = A.itemSize, src = A.array, out = new src.constructor(n * s); for (let v = 0; v < n; v++) for (let q = 0; q < s; q++) out[v * s + q] = src[old[v] * s + q]; h.setAttribute(k, new THREE.BufferAttribute(out, s, A.normalized)); }
+    h.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(idx) : idx, 1)); h.userData = { ...g.userData, cell: true }; h.computeBoundingSphere();
+    if (h.attributes.aMat) { const m = h.attributes.aMat.array; h.userData.cut = m.some((v) => v === MAT.crown || v === MAT.bamboo || v === MAT.crop); }
+    const c = new THREE.Mesh(h, o.material); c.castShadow = o.castShadow; c.receiveShadow = o.receiveShadow; c.name = o.name; o.add(c);
+  }
+  g.dispose(); o.geometry = new THREE.BufferGeometry(); o.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)); o.castShadow = false;
+}
+
 /** Every lit mesh under root whose geometry carries surfaces gets them. */
 export function patchTree(root) {
+  const big = [];
   root.traverse((o) => {
     if (!o.isMesh || !o.geometry.attributes.aMat || !o.material.isMeshStandardMaterial) return;
     patchNatural(o.material);
-    if (o.castShadow && o.geometry.userData.cut) o.customDepthMaterial = depthMaterial();
+    if (!o.isInstancedMesh && !o.geometry.userData.cell && o.geometry.index?.count > 30000) big.push(o);
   });
+  for (const o of big) cells(o);
+  root.traverse((o) => { if (o.isMesh && o.castShadow && o.geometry.userData.cut && !o.customDepthMaterial) o.customDepthMaterial = depthMaterial(); });
 }

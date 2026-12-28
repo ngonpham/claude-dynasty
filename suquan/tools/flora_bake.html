@@ -1,0 +1,55 @@
+<!doctype html><script type="importmap">{"imports":{"three":"./vendor3/three.module.js"}}</script><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './jsm/loaders/GLTFLoader.js';
+import { MeshoptSimplifier as MS } from './ms.js';
+await MS.ready;
+const R = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), alpha: true, preserveDrawingBuffer: true }), SS = 2048;
+R.setSize(SS, SS, false); R.setClearColor(0, 0); R.outputColorSpace = THREE.LinearSRGBColorSpace;
+const load = (id) => new GLTFLoader().loadAsync(`gltf/${id}/${id}.gltf`).then((g) => { g.scene.updateMatrixWorld(true); const l = []; g.scene.traverse((o) => o.isMesh && l.push(o)); return alpha(id).then((t) => { for (const o of l) if (t && !/trunk|branches|^island_tree_02$|^tree_small_02$/.test(o.material.name)) o.material.alphaMap = t; return l; }); });
+const AL = {}, alpha = (id) => AL[id] ||= new THREE.TextureLoader().loadAsync(`gltf/${id}/alpha.png`).then((t) => { t.flipY = false; t.wrapS = t.wrapT = 1000; return t; }).catch(() => null);
+const mat = (m, mode) => new THREE.ShaderMaterial({ side: 2, uniforms: { t: { value: m.map }, n: { value: m.normalMap }, ta: { value: m.alphaMap || m.map }, hasA: { value: m.alphaMap ? 1 : 0 }, z0: { value: .35 }, dk: { value: .4 }, hasN: { value: m.normalMap ? 1 : 0 } },
+  vertexShader: 'varying vec2 u; varying vec3 vn, vp; void main(){ u=uv; vn=normalMatrix*normal; vec4 p=modelViewMatrix*vec4(position,1.); vp=p.xyz; gl_Position=projectionMatrix*p; }',
+  fragmentShader: mode === 'n' ? `uniform sampler2D t,n,ta; uniform float hasN,hasA; varying vec2 u; varying vec3 vn,vp; void main(){ if(texture2D(t,u).a<.35||hasA>.5&&texture2D(ta,u).r<.4) discard; vec3 N=normalize(vn)*(gl_FrontFacing?1.:-1.);
+      if(hasN>.5){ vec3 a=dFdx(vp),b=dFdy(vp); vec2 x=dFdx(u),y=dFdy(u); vec3 r1=cross(b,N),r2=cross(N,a),T=r1*x.x+r2*y.x,B=r1*x.y+r2*y.y; float m=max(dot(T,T),dot(B,B)); vec3 q=texture2D(n,u).xyz*2.-1.; if(m>0.) N=normalize(T*q.x*inversesqrt(m)+B*q.y*inversesqrt(m)+N*q.z);} gl_FragColor=vec4(N*.5+.5,1.); }`
+    : `uniform sampler2D t,ta; uniform float dk,hasA; varying vec2 u; void main(){ vec4 c=texture2D(t,u); if(c.a<.35||hasA>.5&&texture2D(ta,u).r<.4) discard; float k=mix(1.,dk,smoothstep(.2,.8,gl_FragCoord.z)); gl_FragColor=vec4(sRGBTransferOETF(vec4(c.rgb*k,1.)).rgb,1.); }` });
+const grab = (scene, cam, w = SS, h = SS) => { R.setSize(w, h, false); const out = []; for (const mode of ['a', 'n']) { scene.traverse((o) => { if (o.isMesh) o.material = o.userData[mode]; }); R.render(scene, cam); out.push(R.domElement.toDataURL('image/png')); } return out; };
+const prep = (o) => { const g = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld)); g.userData.a = mat(o.material, 'a'); g.userData.n = mat(o.material, 'n'); return g; };
+/** Triangles of g whose centroid passes f. */
+const sub = (g, f) => { const P = g.attributes.position, ix = g.index.array, l = [], c = new THREE.Vector3(); for (let t = 0; t < ix.length; t += 3) { c.set(0, 0, 0); for (let q = 0; q < 3; q++) { c.x += P.getX(ix[t + q]) / 3; c.y += P.getY(ix[t + q]) / 3; c.z += P.getZ(ix[t + q]) / 3; } if (f(c)) l.push(ix[t], ix[t + 1], ix[t + 2]); } const h = g.clone(); h.setIndex(l); return h; };
+const simp = (g, tris, sloppy) => {
+  const P = new Float32Array(g.attributes.position.array), idx = new Uint32Array(g.index.array);
+  let r = MS.simplify(idx, P, 3, tris * 3, 0.08, [])[0]; if (r.length > tris * 4.5 || sloppy) r = MS.simplifySloppy(idx, P, 3, null, tris * 3, 0.2)[0];
+  const map = new Map(), pos = [], nor = [], uv = [], ids = [], N = g.attributes.normal, U = g.attributes.uv;
+  for (const v of r) { let i = map.get(v); if (i === undefined) { map.set(v, i = pos.length / 3); for (let q = 0; q < 3; q++) { pos.push(+P[v * 3 + q].toFixed(4)); nor.push(+N.array[v * 3 + q].toFixed(2)); } uv.push(+U.getX(v).toFixed(4), +U.getY(v).toFixed(4)); } ids.push(i); }
+  return { pos, nor, uv, idx: ids };
+};
+window.tree = async ({ id, K, tiles, wood, dk = .4, over = 1.3 }) => {
+  const l = (await load(id)).map((o) => ({ o, leaf: /leaves|twigs/.test(o.material.name), m: prep(o) }));
+  const lv = l.filter((x) => /leaves/.test(x.o.material.name)), pts = [];
+  for (const x of lv) { const P = x.m.geometry.attributes.position, st = Math.max(1, Math.floor(P.count / 40000)); for (let i = 0; i < P.count; i += st) pts.push(new THREE.Vector3().fromBufferAttribute(P, i)); }
+  const box = new THREE.Box3().setFromPoints(pts), mid = box.getCenter(new THREE.Vector3()); let C = []; let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  C.push(pts[Math.floor(rnd() * pts.length)].clone()); while (C.length < K) { let b = null, bd = -1; for (let q = 0; q < 60; q++) { const p = pts[Math.floor(rnd() * pts.length)], d = Math.min(...C.map((c) => c.distanceToSquared(p))); if (d > bd) { bd = d; b = p; } } C.push(b.clone()); }
+  let who; for (let it = 0; it < 12; it++) { const S = C.map(() => [0, 0, 0, 0]); who = pts.map((p) => { let b = 0, bd = 1e9; for (let i = 0; i < K; i++) { const d = C[i].distanceToSquared(p); if (d < bd) { bd = d; b = i; } } const q = S[b]; q[0] += p.x; q[1] += p.y; q[2] += p.z; q[3]++; return b; }); S.forEach((q, i) => q[3] && C[i].set(q[0] / q[3], q[1] / q[3], q[2] / q[3])); }
+  const rad = C.map(() => []); pts.forEach((p, i) => rad[who[i]].push(p.distanceTo(C[who[i]])));
+  const cl = C.map((c, i) => { const r = rad[i].sort((a, b) => a - b); return { c, n: r.length, r: r[Math.floor(r.length * .92)] || .1, d: c.clone().sub(new THREE.Vector3(mid.x, mid.y - box.getSize(new THREE.Vector3()).y * .25, mid.z)).normalize() }; }).filter((x) => x.n > 8);
+  const med = cl.map((x) => x.r).sort((a, b) => a - b)[cl.length >> 1];
+  const pick = [...cl].filter((x) => x.r > med * .8 && x.r < med * 1.4).sort((a, b) => b.n / b.r ** 2 - a.n / a.r ** 2).slice(0, tiles * 3).filter((_, i) => i % 3 === 0), out = [];
+  for (const x of pick) {
+    const S = new THREE.Scene(), rr = x.r * over; for (const y of l) if (y.o.material.name.indexOf('trunk') < 0) { const h = sub(y.m.geometry, (c) => c.distanceTo(x.c) < rr); const m = new THREE.Mesh(h); m.userData = y.m.userData; m.userData.a.uniforms.dk.value = dk; S.add(m); }
+    const cam = new THREE.OrthographicCamera(-rr, rr, rr, -rr, 0, rr * 4); cam.position.copy(x.c).addScaledVector(x.d, rr * 2); cam.up.set(0, 1, 0); if (Math.abs(x.d.y) > .9) cam.up.set(0, 0, -1); cam.lookAt(x.c); cam.near = rr; cam.far = rr * 3; cam.updateProjectionMatrix(); out.push(grab(S, cam));
+  }
+  const W = []; for (const x of l) if (!x.leaf) for (const [re, n, sl, lod = 0] of wood) if (new RegExp(re).test(x.o.material.name)) W.push({ ...simp(x.m.geometry, n, sl), mat: x.o.material.name, lod });
+  return { box: [box.min.toArray(), box.max.toArray()], cl: cl.map((x) => [...x.c.toArray(), x.r, ...x.d.toArray()].map((v) => +v.toFixed(3))), wood: W, tiles: out };
+};
+/** Side view of a hand-made clump: parts [id, node regex, x, z, yaw, scale, stretch y]. frame [w, h] m. */
+window.clump = async ({ parts, w, h, dk = .55, px = [2048, 1024] }) => {
+  const S = new THREE.Scene(), cache = {};
+  for (const [id, re, x, z, yaw, k, sy = 1, lean = 0] of parts) { const l = cache[id] ||= await load(id); for (const o of l) if (new RegExp(re).test(o.name) || new RegExp(re).test(o.parent.name)) { const b = o.geometry.clone(), m = new THREE.Mesh(b); m.userData.a = mat(o.material, 'a'); m.userData.n = mat(o.material, 'n'); m.userData.a.uniforms.dk.value = dk; m.position.set(x, 0, z); m.rotation.set(0, yaw, lean); m.scale.set(k, k * sy, k); S.add(m); } }
+  const cam = new THREE.OrthographicCamera(-w / 2, w / 2, h, 0, 0, 2.4); cam.position.set(0, .12 * h, 1.2); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  return grab(S, cam, ...px);
+};
+window.rocks = async ({ id, tris }) => (await load(id)).map((o) => ({ ...simp(o.geometry, tris), name: o.name }));
+window.names = async (id) => (await load(id)).map((o) => [o.name, o.parent.name, o.material.name]);
+window.ready = 1;
+</script>

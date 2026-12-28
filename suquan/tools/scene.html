@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8"><title>Scene viewer</title>
+<!-- Scenery only (no battle): /suquan/tools/scene.html?map=hoalu[&dpr=1]. window.look(x, z, yaw, { dist, h, tilt, fov }) frames a spot the
+     way the game camera does; shots: suquan/tools/scenes.mjs. -->
+<script type="importmap">
+{ "imports": {
+    "three": "../../vendor/three/three.module.js",
+    "three/addons/": "../../vendor/three/addons/",
+    "engine/": "../../src/",
+    "../../src/world/world.js": "../src/world/world.js",
+    "../../src/world/sky.js": "../src/world/sky.js",
+    "../../src/world/dressing.js": "../src/world/dressing.js",
+    "../../src/world/castle.js": "../src/world/castle.js",
+    "../../src/world/terrain.js": "../src/world/terrain.js",
+    "../../src/post/post.js": "../src/post/post.js",
+    "../../src/crowd/view.js": "../src/crowd/view.js",
+    "../../src/core/voxel.js": "../src/core/voxel.js",
+    "../../src/hero/model.js": "../src/hero/model.js",
+    "../../src/hero/secondary.js": "../src/hero/secondary.js",
+    "../../src/chars/index.js": "../src/chars/index.js",
+    "../../src/chars/npc/index.js": "../src/chars/npc/index.js",
+    "../../src/crowd/armies.js": "../src/crowd/armies.js",
+    "../../src/world/maps/index.js": "../src/world/maps/index.js",
+    "../../src/story/chapters.js": "../src/story/chapters.js",
+    "../../src/story/trials.js": "../src/story/trials.js",
+    "../../src/core/progress.js": "../src/core/progress.js",
+    "../../src/core/difficulty.js": "../src/core/difficulty.js"
+} }
+</script>
+<style>html,body{margin:0;height:100%;background:#000}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { createPost } from '../../src/post/post.js';
+import { createWorld } from '../../src/world/world.js';
+import { ground } from '../../src/world/map.js';
+import { armyPair } from '../../src/crowd/armies.js';
+import { CHAPTERS } from '../../src/story/chapters.js';
+import { natureReady } from '../src/world/nature.js';
+const q = new URLSearchParams(location.search), map = q.get('map') || 'hoalu';
+const canvas = document.getElementById('c'), post = createPost({ canvas, width: innerWidth, height: innerHeight }), scene = new THREE.Scene(), world = createWorld(scene, post);
+window.S = { THREE, scene, world, post };
+world.load(map, { army: armyPair(CHAPTERS.find((m) => m.CH.map === map)?.CH.army) });
+const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000), focus = new THREE.Vector3();
+scene.add(cam);
+await natureReady(); world.settle?.();
+const game = { frame: 0, mode: 'free', hero: { x: 0, y: 0, z: 0 }, crowd: { N: 0, st: [], x: [], y: [], z: [] }, actors: { list: [] } };
+let t = 0;
+/** Focus (x, z) seen from dist m behind along yaw, h m above it. */
+window.look = (x, z, yaw = 0, { dist = 6.2, h = 2.9, up = 1.25, fov = 45, frames = 3, dt = 0.4 } = {}) => {
+  const gy = ground(x, z); focus.set(x, gy + up, z);
+  cam.fov = fov; cam.updateProjectionMatrix();
+  cam.position.set(x - Math.sin(yaw) * dist, 0, z - Math.cos(yaw) * dist); cam.position.y = Math.max(gy, ground(cam.position.x, cam.position.z)) + h; cam.lookAt(focus); cam.updateMatrixWorld();
+  for (let i = 0; i < frames; i++) { t += dt; world.update(dt, focus, game); post.render(scene, cam, t, focus, 0); }
+  const gl = post.renderer?.getContext?.() || canvas.getContext('webgl2'); gl.finish();
+};
+window.ready = true;
+</script>

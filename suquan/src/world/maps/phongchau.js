@@ -104,17 +104,19 @@ export default {
   spawn: { story: { x: 0, z: -176, yaw: 0, tilt: -0.07 }, free: { x: 0, z: -150, yaw: 0 } },
   water: { along: 'x', c: RIVER, hw: HWW, bed: [2.4, 0.45], stones: 0, y: WY, tint: { deep: 0x03070e, shallow: 0x0c1824, sun: [0.3, 0.36, 0.52] } },
   sky: {
-    sunElev: 0.085, sunAz: -0.72, sunCore: [2.0, 2.2, 2.6],
+    photo: { img: 'phongchau', u: 0.5996, gain: 0.09, tint: 0xb8ccff, haze: 0.5, sun: 0.6 },
+    sunElev: 0.3, sunAz: -0.72, sunCore: [2.0, 2.2, 2.6],
     haze: 0x141a2a, hazeWarm: 0x3e4a68, glow: 0x8090c0, skyMid: 0x101828, skyTop: 0x03050b,
     hznSun: 0x3e4c72, hznAway: 0x40201a, cloudRose: 0x201c28, cloudShade: 0x090b12, cloudLit: 0x7080a8,
     dust: [14, 60, 1.2, 0.05], dustLit: 0x36425e, dustShade: 0x261a18, apCool: 0x323f68,
   },
   fog: [26, 230],
-  light: { hemi: [0x4e5f8e, 0x2a1e20, 1.9], sun: [0x93aee6, 2.0], rim: [0xa8bcf0, 1.1], dir: [-0.5, 0.75, -0.4], fire: 0xff7a30, fill: [150, 182, 0.9] },
+  light: { hemi: [0x4e5f8e, 0x2a1e20, 1.9], sun: [0x9ab4e8, 1.25], rim: [0xa8bcf0, 1.1], dir: [-0.5, 0.75, -0.4], fire: 0xff7a30, fill: [150, 182, 0.9] },
   post: { exposure: 1.6, sat: 1.12, shadowTint: [0.7, 0.86, 1.35], highTint: [1.2, 0.96, 0.72], rays: 0.2, rayTint: [0.6, 0.7, 1.0],
     bloom: 0.9, bloomThreshold: 1.25, hazeCool: [0.05, 0.07, 0.13], hazeWarm: [0.2, 0.12, 0.08], sunGlow: [0.5, 0.6, 0.85] },
   castle: null,
   terrain: {
+    soil: { packed: 0x7c6048, stony: 0x664a36, turf: 0x46542a, pave: 0x7c7870 }, puddles: 0.18, wet: 0.15,
     pave: (x, z) => (z > 103 && z < 136 && Math.abs(x) < 40 ? 0.3 : 0) + (Math.hypot(x, z - 186) < 13 ? 0.85 : 0) + (z < 12 ? -2.5 : 0),
     bare: (x, z) => (z > 12 && z < 138) || Math.hypot(x - OUT_W[0], z - OUT_W[1]) < 12 || Math.hypot(x - OUT_E[0], z - OUT_E[1]) < 12,
     rock: () => -2,                                                                // earth hills, no bare-rock tint

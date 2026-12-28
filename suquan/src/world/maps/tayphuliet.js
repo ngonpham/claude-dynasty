@@ -105,6 +105,7 @@ export default {
     tint: { deep: 0x3a2412, shallow: 0x7a5232, sun: [1, 0.62, 0.32] } },
   // dusk up-river: the sun a low orange disc in the north-west over the water, the haze warm and smoky
   sky: {
+    photo: { img: 'tayphuliet', u: 0.6035, gain: 1.0, tint: 0xffe2c8, haze: 0.5 },
     sunElev: 0.045, sunAz: -0.38, sunCore: [4.6, 2.8, 1.3],
     haze: 0x8a6c64, hazeWarm: 0xd08040, glow: 0xf4a052, skyMid: 0x9a7068, skyTop: 0x3c3858,
     hznSun: 0xff8a2c, hznAway: 0xb07868, cloudRose: 0xc0704e, cloudShade: 0x4a3c48, cloudLit: 0xffb064,
@@ -112,9 +113,10 @@ export default {
   },
   fog: [36, 290],
   post: { sat: 1.22, rays: 1.1, rayTint: [1.0, 0.62, 0.3], exposure: 1.4 },
-  light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffa050, 3.7], rim: [0xff8040, 1.8], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
+  light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffb682, 3.2], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
   castle: null,
   terrain: {
+    soil: { packed: 0x88735c, stony: 0x6a5a48, turf: 0x57602e }, puddles: 0.2, wet: 0.12,
     pave: () => -0.4,                                                          // country lanes and beaten earth
     bare: (x, z) => (z > 20 && z < 112 && Math.abs(x) < 50) || (z > -186 && z < -150 && Math.abs(x) < 26) || (z > 112 && z < 147 && Math.abs(x) < 14) || (z > 144 && z < 194 && Math.abs(x) < 15),
     rock: () => -9,                                                            // no bare rock: earth and grass

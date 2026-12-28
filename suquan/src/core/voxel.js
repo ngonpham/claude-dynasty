@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { hash01 } from 'engine/core/rng.js';
 import { MAT } from '../world/nature.js';
+import { spray } from '../world/flora.js';
 
 export * from 'engine/core/voxel.js';
 
@@ -49,22 +50,21 @@ function emitter() {
       for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; out > 0 ? E.quad(ids[a], ids[a + 1], ids[a + nu + 2], ids[a + nu + 1]) : E.quad(ids[a + nu + 1], ids[a + nu + 2], ids[a + 1], ids[a]); }
     },
     /** A cut-out card centred at p, spanned by half-vectors a (right) and b (up), lit with normal n. */
-    card(p, a, b, n, k = 1, u0 = 0, u1 = 1) {
+    card(p, a, b, n, k = 1, u0 = 0, u1 = 1, v0 = 0, v1 = 1) {
       E.cut = true;
-      const q = [[-1, -1, u0, 0], [1, -1, u1, 0], [1, 1, u1, 1], [-1, 1, u0, 1]].map(([s, t, u, w]) => E.v(p[0] + a[0] * s + b[0] * t, p[1] + a[1] * s + b[1] * t, p[2] + a[2] * s + b[2] * t, n[0], n[1], n[2], u, w, k * (0.82 + 0.18 * w)));
+      const q = [[-1, -1, u0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, u0, v1]].map(([s, t, u, w]) => E.v(p[0] + a[0] * s + b[0] * t, p[1] + a[1] * s + b[1] * t, p[2] + a[2] * s + b[2] * t, n[0], n[1], n[2], u, w, k * (t < 0 ? 0.7 : 1)));
       E.quad(q[0], q[1], q[2], q[3]);
     },
-    /** Leaf cards over an ellipsoid of half sizes a, b, c round (x, y, z). */
-    clump(x, y, z, a, b, c, size, N) {
-      E.m = MAT.leaf;
+    /** Real leaf sprays (world/flora.js) over an ellipsoid of half sizes a, b, c round (x, y, z). */
+    clump(x, y, z, a, b, c, size, N, kind = E.rnd(77) < 0.6 ? 'small' : 'isle') {
+      const o = { pos: [], nor: [], col: [], uv: [], mat: [], idx: [] }, base = mat.length, tint = E.c.map((v, i) => Math.min(1.5, Math.max(0.45, 0.45 + 0.55 * v / [0.075, 0.13, 0.035][i])));
+      E.cut = true;
       for (let i = 0; i < N; i++) {
-        const t = (i + 0.5) / N, h = 1 - 1.7 * t, r = Math.sqrt(Math.max(0, 1 - h * h)), w = i * 2.39996 + E.rnd(1) * 6, nx = Math.cos(w) * r, nz = Math.sin(w) * r;
-        const q = size * (0.8 + 0.45 * E.rnd(i + 2)), tw = (E.rnd(i + 40) - 0.5) * 2.4, tilt = (E.rnd(i + 80) - 0.5) * 0.9;
-        // card facing outward, rolled by tw, tipped by tilt
-        const R = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(nx, h * 0.7 + tilt, nz).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tw));
-        const A = new THREE.Vector3(q / 2, 0, 0).applyQuaternion(R), B = new THREE.Vector3(0, q / 2, 0).applyQuaternion(R), k = 0.62 + 0.45 * (h * 0.5 + 0.5);
-        E.card([x + nx * a * 0.72, y + h * b * 0.72, z + nz * c * 0.72], A.toArray(), B.toArray(), new THREE.Vector3(nx * 0.8, h + 0.45, nz * 0.8).normalize().toArray(), k);
+        const t = (i + 0.5) / N, h = 1 - 1.7 * t, r = Math.sqrt(Math.max(0, 1 - h * h)), w = i * 2.39996 + E.rnd(1) * 6, d = new THREE.Vector3(Math.cos(w) * r, h * 0.8 + (E.rnd(i + 80) - 0.5) * 0.5, Math.sin(w) * r).normalize();
+        spray(o, new THREE.Vector3(x + Math.cos(w) * r * a * 0.6, y + h * b * 0.62, z + Math.sin(w) * r * c * 0.6), d, size * (0.55 + 0.25 * E.rnd(i + 2)), new THREE.Vector3(Math.cos(w) * r * 0.8, h + 0.55, Math.sin(w) * r * 0.8).normalize(), kind, (k) => E.rnd(i * 9 + k), 0.66 + 0.4 * (h * 0.5 + 0.5), tint);
       }
+      for (let i = 0; i < o.pos.length; i += 3) { _v.fromArray(o.pos, i).applyMatrix4(_m); pos.push(_v.x, _v.y, _v.z); _n.fromArray(o.nor, i).applyQuaternion(_q); nor.push(_n.x, _n.y, _n.z); }
+      for (const v of o.col) col.push(v); for (const v of o.uv) uv.push(v); for (const v of o.mat) mat.push(v); for (const v of o.idx) idx.push(v + base);
     },
     /** Rounded lump of half sizes a, b, c round (x, y, z); q > 1 squares it off toward the box, rough = noise. */
     blob(x, y, z, a, b, c, { q = 1, rough = 0, nu = 12, nv = 8 } = {}) {
@@ -113,6 +113,7 @@ function emitter() {
 const guess = (c, lo) => { if (c.isColor) c = c.getHex();                                                      // surface from the colour (sRGB)
   const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255, hi = Math.max(r, g, b), sat = (hi - Math.min(r, g, b)) / (hi || 1);
   if (lo < 0.03 || hi > 235) return MAT.plain;
+  if (sat < 0.24 && hi < 66) return MAT.iron;
   if (sat < 0.2) return MAT.rock;
   return r >= g && g >= b && sat < 0.68 ? MAT.wood : MAT.plain;
 };
@@ -128,15 +129,16 @@ export function boxesGeometry(boxes) {
     _q.setFromEuler(_e.set(...(bx.r || [0, 0, 0]))); _m.compose(new THREE.Vector3(...bx.p), _q, ONE);
     E.seed = n * 7 + Math.round((bx.p[0] + bx.p[2]) * 10); E.color(bx.c); E.m = bx.m ?? (green ? MAT.plain : guess(bx.c, lo));
     if (bx.build) return bx.build(E);
+    if (E.m === MAT.wood && hi > 0.5) { const q = bx.c.isColor ? bx.c.getHex() : bx.c; if (Math.max(q >> 16, (q >> 8) & 255, q & 255) < 54) E.m = MAT.char; else if (md > 0.42) E.m = MAT.plank; }
     const form = bx.form || (bx.skip ? 'box' : green && lo >= 0.2 && hi >= 0.45 && hi < lo * 5 ? 'leaf' : green && lo < 0.16 && hi >= 1.4 && md >= 0.3 && md < hi * 0.6 ? 'frond'
       : hi >= md * 2.2 && md <= lo * 1.3 && md <= 1 ? 'pole' : 'box');
     if (form === 'blob') E.blob(0, 0, 0, w / 2, h / 2, d / 2, { q: 1.35 });
-    else if (form === 'leaf') E.clump(0, 0, 0, w / 2, h / 2, d / 2, Math.min(3, Math.max(0.55, Math.cbrt(w * h * d) * 1.05)), Math.round(Math.min(20, Math.max(5, (w * h + h * d + w * d) * 1.1))));
+    else if (form === 'leaf') E.clump(0, 0, 0, w / 2, h / 2, d / 2, Math.min(3, Math.max(0.55, Math.cbrt(w * h * d) * 1.0)), Math.round(Math.min(12, Math.max(4, (w * h + h * d + w * d) * 0.7))));
     else if (form === 'spray') {                                                  // bamboo foliage: drooping sprays round the tip
       E.m = MAT.bamboo;
-      const N = bx.n || 3, q = Math.max(1.3, hi * 1.15);
-      for (let i = 0; i < N; i++) { const a = i / N * Math.PI + E.rnd(i) * 0.9, k = 0.8 + 0.35 * E.rnd(i + 9), c = Math.cos(a), s = Math.sin(a), o = (E.rnd(i + 5) - 0.5) * hi * 0.5;
-        E.card([-s * o, -q * 0.12, c * o], [c * q * 0.62, 0, s * q * 0.62], [s * 0.12 * q, q * 0.55, -c * 0.12 * q], [0, 1, 0], k); }
+      const N = (bx.n || 3) * 2 + 1, q = Math.max(1.0, hi * 0.72);
+      for (let i = 0; i < N; i++) { const a = i * 2.4 + E.rnd(i) * 0.9, k = 0.62 + 0.38 * E.rnd(i + 9), c = Math.cos(a), s = Math.sin(a), o = (0.15 + 0.5 * E.rnd(i + 5)) * hi * 0.5, y = (E.rnd(i + 17) - 0.6) * q * 1.1, l = q * (0.42 + 0.25 * E.rnd(i + 21));
+        E.card([s * o, y, c * o], [c * l, 0, -s * l], [s * 0.3 * l, l * 0.92, c * 0.3 * l], [s * 0.72, 0.45, c * 0.72], k, i % 2 ? 1 : 0, i % 2 ? 0 : 1); }
     } else if (form === 'frond') {                                                // arching rib with leaflets, base at −z
       E.m = MAT.plain;
       const N = 13, wd = Math.max(0.28, md * 1.3), Y = (t) => 0.24 * hi * (1 - (1 - t) ** 2) - 0.42 * hi * t * t;
@@ -145,10 +147,10 @@ export function boxesGeometry(boxes) {
         s > 0 ? E.idx.push(a, b, c) : E.idx.push(c, b, a);
       }
     } else if (form === 'rice') {                                                 // a row of standing blades along the long axis
-      E.m = MAT.tuft;
-      const H = Math.max(0.42, h * 2.6), N = Math.max(1, Math.round(hi / 0.55)), A = ax === 0 ? [1, 0] : [0, 1];
-      for (let i = 0; i < N; i++) { const p = ((i + 0.5) / N - 0.5) * hi, l = hi / N * 0.75, a = (E.rnd(i) - 0.5) * 0.8, c = Math.cos(a), s = Math.sin(a);
-        E.card([A[0] * p, H * 0.42, A[1] * p], [(A[0] * c - A[1] * s) * l, 0, (A[1] * c + A[0] * s) * l], [0, H / 2, 0], [0, 1, 0], 0.9 + 0.25 * E.rnd(i + 3)); }
+      E.m = MAT.crop;
+      const H = Math.max(0.62, h * 2.6), N = Math.max(1, Math.round(hi / 0.85)), A = ax === 0 ? [1, 0] : [0, 1];
+      for (let i = 0; i < N; i++) { const p = ((i + 0.5) / N - 0.5) * hi, l = hi / N * 0.74, a = (i % 2 ? 0.62 : -0.62) + (E.rnd(i) - 0.5) * 0.6, c = Math.cos(a), s = Math.sin(a);
+        E.card([A[0] * p, H * 0.42, A[1] * p], [(A[0] * c - A[1] * s) * l, 0, (A[1] * c + A[0] * s) * l], [0, H / 2, 0], [0, 1, 0], 0.9 + 0.25 * E.rnd(i + 3), E.rnd(i + 6) < 0.5 ? 0.002 : 0.498, E.rnd(i + 6) < 0.5 ? 0.498 : 0.002, 0.004, 0.49); }
     } else if (form === 'pole') E.pole(ax, hi / 2, (lo + md) / 4 * 1.08, (lo + md) / 4 * (hi > 3 && md > 0.25 ? 0.86 : 1), md > 0.45 ? 14 : md > 0.2 ? 9 : 6, md > 0.1);
     else E.block(w, h, d, lo >= 0.12 ? Math.min(0.09, lo * 0.16) : 0, bx.skip);
   });
