@@ -157,7 +157,16 @@ menu.querySelector('.hint').insertAdjacentHTML('beforebegin', `<table>${CONTROLS
 let paused = false, state = null, ctx = {}, hold = false;   // hold: loading, no renders until the new kit is compiled
 // pause menu: title-screen vocabulary (diamond + swash on the focused item), 繼續 focused on open, ↑/↓ / pad move,
 // Enter / A confirm, Esc / B resume. Rút quân asks once, a second confirm ink-wipes to the title.
-const mBtns = [$('go'), $('quit')], quitEl = $('quit');
+const mBtns = [$('go'), $('gfx'), $('quit')], quitEl = $('quit');
+// Đồ họa: how much of the picture to draw (post.quality); remembered in this browser
+const GFX = [['auto', 'Tự động', 'Auto'], ['high', 'Cao', 'High'], ['mid', 'Vừa', 'Medium'], ['low', 'Nhẹ', 'Light']];
+let gfx = 0;
+const setGfx = (i, save = true) => {
+  gfx = (i + GFX.length) % GFX.length; const [id, zh, en] = GFX[gfx];
+  $('gfx').innerHTML = `Đồ họa: ${zh}<small>Graphics · ${en}</small>`; post.quality(id);
+  if (save) try { localStorage.setItem('suquan-gfx', id); } catch { /* private window */ }
+};
+{ let id = null; try { id = localStorage.getItem('suquan-gfx'); } catch { /* private window */ } setGfx(Math.max(0, GFX.findIndex((g) => g[0] === id)), false); }
 let mCur = 0, quitArm = false;
 const armQuit = (v) => {
   quitArm = v; quitEl.classList.toggle('arm', v);
@@ -166,10 +175,11 @@ const armQuit = (v) => {
 const mFocus = (i) => {
   mCur = (i + mBtns.length) % mBtns.length;
   mBtns.forEach((b, k) => b.classList.toggle('on', k === mCur));
-  if (mCur !== 1 && quitArm) armQuit(false);
+  if (mCur !== 2 && quitArm) armQuit(false);
 };
 const mOk = () => {
   if (mCur === 0) return setPaused(false);
+  if (mCur === 1) { sfx('ok'); setGfx(gfx + 1); return render(); }
   if (!quitArm) { sfx('ok'); return armQuit(true); }
   sfx('back'); mNav.stop();
   inkWipe(() => flow.go('title'));

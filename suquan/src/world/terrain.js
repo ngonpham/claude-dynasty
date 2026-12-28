@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { makeRng, hash01 } from 'engine/core/rng.js';
 import { boxesGeometry, noise3 } from '../core/voxel.js';
-import { MAT, WET, WIND, FIELDS, toView } from './nature.js';
+import { MAT, WET, WIND, FIELDS, DETAIL, toView } from './nature.js';
 import { scatter, meadow, treeGeometry, shrubGeometry, rockGeometry, clearFlora } from './flora.js';
 import { LAYER, SURF, SURF_GLSL } from './surface.js';
 import { hazeColor, SUN_DIR, SUN_AZ, NOISE_GLSL } from 'engine/world/sky.js';
@@ -109,14 +109,14 @@ function splatMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), C = { ...SOIL, ...T.soil };
   m.customProgramCacheKey = () => 'ground';
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 }, uRoad: { value: T.road ?? 0 }, uSunW: { value: SUN3 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
+    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 }, uRoad: { value: T.road ?? 0 }, uDetail: DETAIL, uSunW: { value: SUN3 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aPave, aSoil; varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrass = aGrass; vGp = position; vPave = aPave; vSoil = aSoil; vGn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;
       uniform float uWet, uPud, uRoad; uniform vec3 ${Object.keys(SOIL).map((k) => 'c_' + k).join(', ')};
       vec3 gNrm; float gR, gCav, gMir;
-      uniform vec3 uSunW;
+      uniform vec3 uSunW; uniform float uDetail;
       const vec3 L3 = vec3(0.3, 0.55, 0.15);
       ${SURF_GLSL}
       // relief: slide p (metres) along the eye ray to where it meets the scanned stones; sh = the sun's shade among them
@@ -140,7 +140,7 @@ function splatMaterial() {
         vec4 W = vec4((1.0 - wPack), wPack, 0.0, 0.0);
         W *= 1.0 - wMud; W.z = wMud;
         Srf s0 = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), s1 = s0, s2 = s0;
-        vec3 eye = normalize(cameraPosition - vGp); eye = vec3(eye.x, -eye.z, eye.y); float nearK = 1.0 - smoothstep(9.0, 20.0, ds), shd = 1.0; vec2 w0 = w;
+        vec3 eye = normalize(cameraPosition - vGp); eye = vec3(eye.x, -eye.z, eye.y); float nearK = uDetail * (1.0 - smoothstep(9.0, 20.0, ds)), shd = 1.0; vec2 w0 = w;
         if (nearK > 0.01) { float h0 = W.x > W.y ? sVar(${LAYER.stony}, w, dx, dy, k1).h : sVar(${LAYER.packed}, w, dx, dy, k2).h; w += eye.xy / max(eye.z, 0.3) * (h0 - 0.75) * 0.035 * nearK; }
         if (W.x > 0.01) s0 = sVar(${LAYER.stony}, w, dx, dy, k1);
         if (W.y > 0.01) s1 = sVar(${LAYER.packed}, w, dx, dy, k2);

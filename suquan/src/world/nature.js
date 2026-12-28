@@ -34,6 +34,8 @@ export const natureReady = () => (DOM ? Promise.race([Promise.all([...pending, s
 const U = { tNcrownN: crownN, ...Object.fromEntries(Object.entries(TEX).map(([k, value]) => ['tN' + k, { value }])), ...SURF };
 /** Wind clock and rain (0 dry … 1 soaked) of the current map. */
 export const WIND = { value: 0 }, WET = { value: 0 };
+/** 1: the ground has relief near by (terrain.js); 0: flat, for small GPUs (post.js quality). */
+export const DETAIL = { value: 1 };
 const CUT = ['crown', 'bamboo', 'crop'].map((k) => `${k === 'crown' ? '' : 'else '}if (nM == ${MAT[k]}) nC = texture2D(tN${k}, vNuv);`).join('\n');
 const FOLIAGE = `(nM == ${MAT.crown} || nM == ${MAT.bamboo} || nM == ${MAT.crop})`;
 /** Cut-out edge for alpha to coverage: far mips lose coverage, so alpha is lifted with the mip level; px = texture size. */

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SUN_DIR } from '../../../src/world/sky.js';
+import { DETAIL } from '../world/nature.js';
 
 // Tunables. Every key k is uniform u<K> in all passes.
 // Tuned on overview / crowd-fight / musou captures toward the concept stats (luma mean ≈ 0.36, p5 ≤ 0.08, p95 ≥ 0.78,
@@ -367,7 +368,7 @@ export function createPost({ canvas, width, height }) {
   }
   setLook();
 
-  const q = new URLSearchParams(location.search), pinned = q.has('hq') || q.has('dpr'), MIN = 0.75;
+  const q = new URLSearchParams(location.search); let pinned = q.has('hq') || q.has('dpr'), MIN = 0.75;
   let vw = width, vh = height, scale = +q.get('dpr') || Math.min(1.5, globalThis.devicePixelRatio || 1);
   function setSize(W, H) {
     vw = W; vh = H; const w = Math.round(W * scale), h = Math.round(H * scale);
@@ -385,7 +386,7 @@ export function createPost({ canvas, width, height }) {
   setSize(width, height);
 
   // sustained frames over budget (mean > 21 ms for ≈ 1.2 s) step the picture down: render scale ×0.85 to MIN, then MSAA
-  // 4× → 2× → off, then no AO. Never back up (no pumping). ?hq / ?dpr pin full quality.
+  // 4× → 2× → off, then flat ground, half shadows, no AO. Never back up (no pumping). ?hq / ?dpr pin full quality.
   let lastT = 0, ema = 16.7, slow = 0;
   function tier(now) {
     const dt = lastT ? now - lastT : 16.7; lastT = now;
@@ -395,6 +396,7 @@ export function createPost({ canvas, width, height }) {
     slow = 0; ema = 16.7;
     if (scale > 1 || (scale > MIN && sceneRT.samples <= 2)) { scale = Math.max(scale > 1 ? 1 : MIN, scale * 0.85); setSize(vw, vh); }
     else if (sceneRT.samples > 0) { sceneRT.samples = sceneRT.samples > 2 ? 2 : 0; sceneRT.dispose(); }
+    else if (DETAIL.value) DETAIL.value = 0;
     else if (!far.low) far.low = true;                                     // (world.js halves the shadow map)
     else atmos.material.uniforms.uAoOn.value = 0;
   }
@@ -412,6 +414,14 @@ export function createPost({ canvas, width, height }) {
       return p;
     },
     setSize, setLook, renderer,
+    /** The player's choice (pause menu): 'auto' steps down by itself; 'high' | 'mid' | 'low' stay as they are. */
+    quality(id) {
+      if (q.has('hq') || q.has('dpr')) return;
+      const d = globalThis.devicePixelRatio || 1; pinned = id !== 'auto'; slow = 0; ema = 16.7;
+      scale = id === 'high' ? Math.min(2, d) : id === 'mid' ? 1 : id === 'low' ? 0.75 : Math.min(1.5, d);
+      sceneRT.samples = id === 'low' ? 2 : 4; sceneRT.dispose(); DETAIL.value = id === 'low' ? 0 : 1; far.low = id === 'low' || id === 'mid'; atmos.material.uniforms.uAoOn.value = id === 'low' ? 0 : 1;
+      setSize(vw, vh);
+    },
     /** The far sunlight (world.js): a DirectionalLightShadow over the whole map, the light's direction, the near shadow box
      *  (centre x, z, half size r) and how dark shade is against full sun (colour). */
     far,

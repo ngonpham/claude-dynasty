@@ -75,7 +75,7 @@ export function createWorld(scene, post) {
   };
   world.load = (id = HOME, ...a) => { const was = root; load(id, ...a); dress(); if (root !== was) tune(id); };
   world.update = (dt, focus, game) => {
-    if (post.far.low && near.mapSize.x > 2048) { near.mapSize.set(2048, 2048); near.map?.dispose(); near.map = null; }
+    { const n = BIG && !post.far.low ? 4096 : 2048; if (near.mapSize.x > n || (BIG && near.mapSize.x < n)) { near.mapSize.set(n, n); near.map?.dispose(); near.map = null; } }
     t += dt; WIND.value = t; update(dt, focus, game);
     if (def.light?.keyK) key.intensity *= def.light.keyK;                       // a brazier by daylight
     floraLod(focus.x, focus.z); post.far.x = focus.x; post.far.z = focus.z;
