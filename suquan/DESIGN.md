@@ -133,17 +133,20 @@ smooth (`hero/model.js`, `hero/secondary.js`). Loaded on demand under the loadin
 each body set as one instanced draw per LOD, bones in a float texture. Pure-magenta cloth in the texture is dyed with the
 army's colour. `bakeFigure` gives the reserve ranks and the fallen.
 
-**Scenery.** Scanned, all CC0 from Poly Haven. `suquan/tools/pbr_tex.py` packs eighteen surfaces (albedo, normal + height)
+**Scenery.** Scanned, all CC0 from Poly Haven. `suquan/tools/pbr_tex.py` packs twenty surfaces (albedo, normal + height)
 into two texture arrays (`world/surface.js`) and four photographed skies (`world/sky.js`, `def.sky.photo`).
-`suquan/tools/flora_bake.{html,mjs}` + `flora_pack.py` turn plant scans into simplified trunks under cards photographed from
-their own branch ends, grass strips and boulders (`world/flora.js`, `flora.data.js`, `tex/flora.*`, `tex/grass.a.webp`).
+`suquan/tools/flora_bake.{html,mjs}` + `flora_pack.py` (jobs: `flora_trees.json`, `flora_plants.json`)
+turn plant scans into simplified trunks under cards of whole leaves, clustered as they grow, grass strips, ferns and boulders (`world/flora.js`, `flora.data.js`, `tex/flora.*`, `tex/grass.a.webp`).
 `core/voxel.js` turns the maps' box lists into rounded shapes with a surface id per vertex (a box may name its own `m`,
 `form` or `build(E)`); `world/nature.js` textures them and splits big merged meshes into cells for culling;
 `world/terrain.js` draws the ground (packed earth, stones, turf, mud, flagstones, ash, puddles: `def.terrain.soil`, `road`,
-`puddles`, `wet`), the cliffs, forest, meadow and still water; `world/river.js` and `world/dressing.js` are forks.
+`puddles`, `wet`), relief on flagstones and dirt near the camera
+(`relief()`, off when `nature.js DETAIL` is 0), dead leaves, the cliffs, forest, wooded mountains, meadow and still water; leaves let
+the sun through (`LEAF_GLSL`); `world/river.js` and `world/dressing.js` are forks.
 Light (`world/world.js`): the sky dome is baked into `scene.environment`; a 4096 px sun shadow follows the fight and one far
 shadow map shades the rest. `post/post.js`: ambient occlusion, the far shade, screen-space mirrors (water writes
-1 − reflectance into the scene's alpha), a clean grade; it steps the picture down when frames run long (`?hq` or `?dpr=n`
+1 − reflectance into the scene's alpha), exposure that opens the shade and holds the sky (`local`),
+a clean grade and a last edge-smoothing pass; `quality()` is the pause menu's Đồ họa (auto, high, mid, low); on auto it steps the picture down when frames run long (`?hq` or `?dpr=n`
 pins it). Look at scenery alone: `/suquan/tools/scene.html?map=hoalu`, shots: `node suquan/tools/scenes.mjs <dir> hoalu:gate,low`.
 
 Checks: `node suquan/checks/imports.mjs` (every import resolves), `importmap.mjs`, `walk.mjs`.

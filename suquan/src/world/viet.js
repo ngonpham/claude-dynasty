@@ -298,23 +298,23 @@ export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true
     E.color(wood, 1.5); for (const sx of [-1, 1]) E.sheet(6, 26, (u, v) => { const a = u * TAU; return [sx * half(v) + Math.cos(a) * 0.07, sheer(v) + 0.05 + Math.sin(a) * 0.07, (v - 0.5) * len, a * 0.1, v * len]; });   // gunwales
   }, MAT.plank));
   if (dragon) {
-    L(0, 0, 0, [1, 1, 1], form(0x86602a, (E) => {                                                          // carved, gilded prow: a scaled S-neck, a maned head, a curled tail
+    L(0, 0, 0, [1, 1, 1], form(0x664520, (E) => {                                                          // carved, gilded prow: a scaled S-neck, a maned head, a curled tail
       const tube = (P, r0, r1, c, sq = 1, n = 18) => { E.color(c); E.sheet(12, n, (u, v) => { const f = v * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), t = f - i, g = (k) => P[Math.max(0, Math.min(P.length - 1, k))], h = (q) => { const [a, b, d, e] = [g(i - 1)[q], g(i)[q], g(i + 1)[q], g(i + 2)[q]]; return 0.5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); }, y = h(1), z = h(2), dy = g(i + 1)[1] - g(i)[1], dz = g(i + 1)[2] - g(i)[2], l = Math.hypot(dy, dz) || 1, a = u * TAU, r = r0 + (r1 - r0) * v, sc = 0.9 + 0.2 * Math.abs(Math.sin(v * n * 1.6 + (Math.round(u * 12) % 2) * 1.57)); return [h(0) + Math.cos(a) * r * sq, y + Math.sin(a) * r * dz / l, z - Math.sin(a) * r * dy / l, a * r, v * 2, sc]; }); };
       const z0 = len * 0.47, N = [[0, 0.7, z0 - 0.5], [0, 1.2, z0 + 0.25], [0, 2.0, z0 + 0.35], [0, 2.7, z0 + 0.1], [0, 3.05, z0 + 0.45]];
-      tube(N, 0.42, 0.22, 0x86602a, 0.8, 22);
-      E.color(0x8a2418); for (let i = 0; i < 9; i++) { const t = i / 8, y = 1.0 + t * 1.95, z = z0 - 0.1 - 0.28 * Math.sin(t * 2.6) + (t > 0.8 ? (t - 0.8) * 1.2 : 0); E.sheet(2, 3, (u, v) => [(u - 0.5) * 0.08 * (1 - v), y + v * 0.12 + (u - 0.5) * 0.16, z - 0.05 - v * 0.34]); }   // back fins
-      E.color(0x926c30); E.blob(0, 3.12, z0 + 0.72, 0.27, 0.24, 0.42, { q: 1.2, nu: 16, nv: 10 }); E.blob(0, 3.17, z0 + 1.12, 0.19, 0.12, 0.32, { q: 1.3 }); E.blob(0, 3.24, z0 + 1.38, 0.15, 0.09, 0.1);      // skull, snout, nose
-      E.color(0x7a1e14); E.blob(0, 3.02, z0 + 1.05, 0.13, 0.05, 0.3); E.color(0x86602a); E.blob(0, 2.92, z0 + 1.0, 0.16, 0.06, 0.32, { q: 1.2 });                                                             // mouth, jaw
+      tube(N, 0.42, 0.22, 0x664520, 0.8, 22);
+      E.color(0x5e1c12); for (let i = 0; i < 9; i++) { const t = i / 8, y = 1.0 + t * 1.95, z = z0 - 0.1 - 0.28 * Math.sin(t * 2.6) + (t > 0.8 ? (t - 0.8) * 1.2 : 0); E.sheet(2, 3, (u, v) => [(u - 0.5) * 0.08 * (1 - v), y + v * 0.12 + (u - 0.5) * 0.16, z - 0.05 - v * 0.34]); }   // back fins
+      E.color(0x704c1e); E.blob(0, 3.12, z0 + 0.72, 0.27, 0.24, 0.42, { q: 1.2, nu: 16, nv: 10 }); E.blob(0, 3.17, z0 + 1.12, 0.19, 0.12, 0.32, { q: 1.3 }); E.blob(0, 3.24, z0 + 1.38, 0.15, 0.09, 0.1);      // skull, snout, nose
+      E.color(0x541610); E.blob(0, 3.02, z0 + 1.05, 0.13, 0.05, 0.3); E.color(0x664520); E.blob(0, 2.92, z0 + 1.0, 0.16, 0.06, 0.32, { q: 1.2 });                                                             // mouth, jaw
       for (const q of [-1, 1]) {
         E.color(0xf0e6cc); E.blob(q * 0.19, 3.28, z0 + 0.88, 0.075, 0.075, 0.075); E.color(0x120c08); E.blob(q * 0.235, 3.29, z0 + 0.92, 0.035, 0.04, 0.04); for (let i = 0; i < 4; i++) { E.color(0xf0e6cc); E.blob(q * 0.12, 3.06, z0 + 1.02 + i * 0.09, 0.018, 0.045, 0.02, { nu: 5, nv: 4 }); }
         tube([[q * 0.13, 3.3, z0 + 0.66], [q * 0.2, 3.62, z0 + 0.45], [q * 0.26, 3.86, z0 + 0.1], [q * 0.24, 4.05, z0 - 0.2]], 0.055, 0.015, 0xd8c8a0, 1, 8);
-        for (let i = 0; i < 6; i++) tube([[q * 0.2, 3.2 - i * 0.07, z0 + 0.6], [q * (0.34 + i * 0.01), 3.24 - i * 0.12, z0 + 0.25], [q * 0.3, 3.1 - i * 0.16, z0 - 0.12 - 0.05 * i]], 0.045, 0.01, 0x8a2418, 1, 5);      // mane
-        tube([[q * 0.13, 3.2, z0 + 1.34], [q * 0.34, 3.3, z0 + 1.5], [q * 0.46, 3.1, z0 + 1.42]], 0.016, 0.006, 0x926c30, 1, 6);                                                                                                   // whiskers
+        for (let i = 0; i < 6; i++) tube([[q * 0.2, 3.2 - i * 0.07, z0 + 0.6], [q * (0.34 + i * 0.01), 3.24 - i * 0.12, z0 + 0.25], [q * 0.3, 3.1 - i * 0.16, z0 - 0.12 - 0.05 * i]], 0.045, 0.01, 0x5e1c12, 1, 5);      // mane
+        tube([[q * 0.13, 3.2, z0 + 1.34], [q * 0.34, 3.3, z0 + 1.5], [q * 0.46, 3.1, z0 + 1.42]], 0.016, 0.006, 0x704c1e, 1, 6);                                                                                                   // whiskers
       }
-      tube([[0, 0.8, -len * 0.45], [0, 1.6, -len * 0.53], [0, 2.4, -len * 0.52], [0, 2.7, -len * 0.47], [0, 2.4, -len * 0.45]], 0.3, 0.05, 0x86602a, 0.7, 16);
+      tube([[0, 0.8, -len * 0.45], [0, 1.6, -len * 0.53], [0, 2.4, -len * 0.52], [0, 2.7, -len * 0.47], [0, 2.4, -len * 0.45]], 0.3, 0.05, 0x664520, 0.7, 16);
     }, MAT.wood));
     for (let i = -3; i <= 3; i++) for (const sx of [-1, 1]) {
-      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], { c: i % 2 ? 0x7e2418 : 0xa07e42, form: 'blob', m: MAT.wood });     // shields on the rail
+      L(sx * W * 0.5, 1.05, i * len * 0.1, [0.12, 0.7, 0.7], { c: i % 2 ? 0x561a10 : 0x74552a, form: 'blob', m: MAT.wood });     // shields on the rail
       L(sx * W * 0.85, 0.5, i * len * 0.1 + 0.2, [1.6, 0.08, 0.18], 0x6a4a2a, [0, 0, sx * -0.4]);              // oars
     }
   } else if (roof) {

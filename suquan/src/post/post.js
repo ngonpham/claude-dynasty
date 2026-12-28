@@ -124,7 +124,8 @@ const AoShader = /* glsl */`
     float bias = 0.012 + 0.0022 * -p.z;
     for (int i = 0; i < 14; i++) {
       float t = (float(i) + 0.5) / 14.0, a = a0 + float(i) * 2.39996;
-      vec3 v = P(vUv + vec2(cos(a) * uPx.x / uPx.y, sin(a)) * pr * t * t) - p;
+      vec2 q = vUv + vec2(cos(a) * uPx.x / uPx.y, sin(a)) * pr * t * t; if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) continue;   // nothing is known out there
+      vec3 v = P(q) - p;
       float vv = dot(v, v), f = max(1.0 - vv / (R * R), 0.0);
       sum += f * f * max(dot(v, n) - bias, 0.0) / (sqrt(vv) + 0.04);
     }
