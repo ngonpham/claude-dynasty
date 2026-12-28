@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Bakes Poly Haven plant models (gltf/<id>/ beside this page, with alpha.png) into card photographs, leaf clusters and simplified
-     trunks: node suquan/tools/flora_bake.mjs <jobs.json> <out dir>, then flora_pack.py. Serve this page with vendor3 → vendor/three,
+<!-- Bakes Poly Haven plant models (gltf/<id>/ beside this page, 2k leaf scans in gltf/<id>/2k) into card photographs, leaf clusters and simplified
+     trunks: node suquan/tools/flora_bake.mjs flora_trees.json|flora_plants.json <out dir>, then flora_pack.py. Serve this page with vendor3 → vendor/three,
      jsm/ (three's GLTFLoader) and ms.js (meshoptimizer's simplifier) on :8130. --><script type="importmap">{"imports":{"three":"./vendor3/three.module.js"}}</script><canvas id="c"></canvas>
 <script type="module">
 import * as THREE from 'three';
@@ -9,8 +9,14 @@ import { MeshoptSimplifier as MS } from './ms.js';
 await MS.ready;
 const R = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), alpha: true, preserveDrawingBuffer: true }), SS = 2048;
 R.setSize(SS, SS, false); R.setClearColor(0, 0); R.outputColorSpace = THREE.LinearSRGBColorSpace;
-const load = (id) => new GLTFLoader().loadAsync(`gltf/${id}/${id}.gltf`).then((g) => { g.scene.updateMatrixWorld(true); const l = []; g.scene.traverse((o) => o.isMesh && l.push(o)); return alpha(id).then((t) => { for (const o of l) if (t && !/trunk|branches|^island_tree_02$|^tree_small_02$/.test(o.material.name)) o.material.alphaMap = t; return l; }); });
-const AL = {}, alpha = (id) => AL[id] ||= new THREE.TextureLoader().loadAsync(`gltf/${id}/alpha.png`).then((t) => { t.flipY = false; t.wrapS = t.wrapT = 1000; return t; }).catch(() => null);
+// the leaves (or, for one-material plants, the plant) wear the 2k scans of gltf/<id>/2k: diff, nor, alpha
+const LEAF = /leaves|twigs/, tex = (id, f, srgb) => new THREE.TextureLoader().loadAsync(`gltf/${id}/2k/${f}`).then((t) => { t.flipY = false; t.wrapS = t.wrapT = 1000; t.anisotropy = 8; if (srgb) t.colorSpace = 'srgb'; return t; }).catch(() => null);
+const fine = {}, load = async (id) => {
+  const g = await new GLTFLoader().loadAsync(`gltf/${id}/${id}.gltf`), l = []; g.scene.updateMatrixWorld(true); g.scene.traverse((o) => o.isMesh && l.push(o));
+  const [d, n, al] = await (fine[id] ||= Promise.all([tex(id, 'diff.jpg', 1), tex(id, 'nor.jpg'), tex(id, 'alpha.png')])), leafy = l.some((o) => LEAF.test(o.material.name));
+  for (const o of l) if (d && (!leafy || LEAF.test(o.material.name))) { o.material.map = d; o.material.normalMap = n; o.material.alphaMap = al; }
+  return l;
+};
 const mat = (m, mode) => new THREE.ShaderMaterial({ side: 2, uniforms: { t: { value: m.map }, n: { value: m.normalMap }, ta: { value: m.alphaMap || m.map }, hasA: { value: m.alphaMap ? 1 : 0 }, z0: { value: .35 }, dk: { value: .4 }, hasN: { value: m.normalMap ? 1 : 0 } },
   vertexShader: 'varying vec2 u; varying vec3 vn, vp; void main(){ u=uv; vn=normalMatrix*normal; vec4 p=modelViewMatrix*vec4(position,1.); vp=p.xyz; gl_Position=projectionMatrix*p; }',
   fragmentShader: mode === 'n' ? `uniform sampler2D t,n,ta; uniform float hasN,hasA; varying vec2 u; varying vec3 vn,vp; void main(){ if(texture2D(t,u).a<.35||hasA>.5&&texture2D(ta,u).r<.4) discard; vec3 N=normalize(vn)*(gl_FrontFacing?1.:-1.);
@@ -27,23 +33,42 @@ const simp = (g, tris, sloppy) => {
   for (const v of r) { let i = map.get(v); if (i === undefined) { map.set(v, i = pos.length / 3); for (let q = 0; q < 3; q++) { pos.push(+P[v * 3 + q].toFixed(4)); nor.push(+N.array[v * 3 + q].toFixed(2)); } uv.push(+U.getX(v).toFixed(4), +U.getY(v).toFixed(4)); } ids.push(i); }
   return { pos, nor, uv, idx: ids };
 };
-window.tree = async ({ id, K, tiles, wood, dk = .4, over = 1.3 }) => {
-  const l = (await load(id)).map((o) => ({ o, leaf: /leaves|twigs/.test(o.material.name), m: prep(o) }));
-  const lv = l.filter((x) => /leaves/.test(x.o.material.name)), pts = [];
-  for (const x of lv) { const P = x.m.geometry.attributes.position, st = Math.max(1, Math.floor(P.count / 40000)); for (let i = 0; i < P.count; i += st) pts.push(new THREE.Vector3().fromBufferAttribute(P, i)); }
-  const box = new THREE.Box3().setFromPoints(pts), mid = box.getCenter(new THREE.Vector3()); let C = []; let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  C.push(pts[Math.floor(rnd() * pts.length)].clone()); while (C.length < K) { let b = null, bd = -1; for (let q = 0; q < 60; q++) { const p = pts[Math.floor(rnd() * pts.length)], d = Math.min(...C.map((c) => c.distanceToSquared(p))); if (d > bd) { bd = d; b = p; } } C.push(b.clone()); }
-  let who; for (let it = 0; it < 12; it++) { const S = C.map(() => [0, 0, 0, 0]); who = pts.map((p) => { let b = 0, bd = 1e9; for (let i = 0; i < K; i++) { const d = C[i].distanceToSquared(p); if (d < bd) { bd = d; b = i; } } const q = S[b]; q[0] += p.x; q[1] += p.y; q[2] += p.z; q[3]++; return b; }); S.forEach((q, i) => q[3] && C[i].set(q[0] / q[3], q[1] / q[3], q[2] / q[3])); }
-  const rad = C.map(() => []); pts.forEach((p, i) => rad[who[i]].push(p.distanceTo(C[who[i]])));
-  const cl = C.map((c, i) => { const r = rad[i].sort((a, b) => a - b); return { c, n: r.length, r: r[Math.floor(r.length * .92)] || .1, d: c.clone().sub(new THREE.Vector3(mid.x, mid.y - box.getSize(new THREE.Vector3()).y * .25, mid.z)).normalize() }; }).filter((x) => x.n > 8);
-  const med = cl.map((x) => x.r).sort((a, b) => a - b)[cl.length >> 1];
-  const pick = [...cl].filter((x) => x.r > med * .8 && x.r < med * 1.4).sort((a, b) => b.n / b.r ** 2 - a.n / a.r ** 2).slice(0, tiles * 3).filter((_, i) => i % 3 === 0), out = [];
+/** Piece id per vertex (connected triangles): a leaf, a leaflet stalk, a twig. */
+const pieces = (g) => {
+  const ix = g.index.array, n = g.attributes.position.count, U = new Int32Array(n).map((_, i) => i), find = (a) => { while (U[a] !== a) a = U[a] = U[U[a]]; return a; };
+  for (let t = 0; t < ix.length; t += 3) { const a = find(ix[t]), b = find(ix[t + 1]); if (a !== b) U[b] = a; const c = find(ix[t + 2]); const a2 = find(a); if (c !== a2) U[c] = a2; }
+  for (let i = 0; i < n; i++) U[i] = find(i); return U;
+};
+/** A tree: K clusters of whole leaves (k-means on the leaves' middles) → [centre, radius, facing]; `tiles` of them photographed
+ *  from outside, each with nothing cut: only its own leaves and the thin twigs (triangles shorter than thin m) among them. */
+window.tree = async ({ id, K, tiles, wood, dk = .5, thin = .05 }) => {
+  const l = (await load(id)).map((o) => ({ o, leaf: /leaves/.test(o.material.name), trunk: !/leaves|twigs|branch/.test(o.material.name), m: prep(o) })), lv = l.filter((x) => x.leaf), P3 = [];
+  for (const x of lv) {
+    const P = x.m.geometry.attributes.position.array, U = x.id = pieces(x.m.geometry), acc = new Map();
+    for (let i = 0; i < U.length; i++) { let a = acc.get(U[i]); if (!a) acc.set(U[i], a = [0, 0, 0, 0]); a[0] += P[i * 3]; a[1] += P[i * 3 + 1]; a[2] += P[i * 3 + 2]; a[3]++; }
+    x.of = new Map(); for (const [k, a] of acc) { x.of.set(k, P3.length); P3.push(new THREE.Vector3(a[0] / a[3], a[1] / a[3], a[2] / a[3])); }
+  }
+  const box = new THREE.Box3().setFromPoints(P3), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), C = []; let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const st = Math.max(1, Math.floor(P3.length / 30000)), pts = P3.filter((_, i) => i % st === 0);
+  C.push(pts[0].clone()); while (C.length < K) { let b = null, bd = -1; for (let q = 0; q < 30; q++) { const p = pts[Math.floor(rnd() * pts.length)]; let d = 1e9; for (const c of C) d = Math.min(d, c.distanceToSquared(p)); if (d > bd) { bd = d; b = p; } } C.push(b.clone()); }
+  const near = (p) => { let b = 0, bd = 1e9; for (let i = 0; i < K; i++) { const d = C[i].distanceToSquared(p); if (d < bd) { bd = d; b = i; } } return b; };
+  for (let it = 0; it < 10; it++) { const S = C.map(() => [0, 0, 0, 0]); for (const p of pts) { const q = S[near(p)]; q[0] += p.x; q[1] += p.y; q[2] += p.z; q[3]++; } S.forEach((q, i) => q[3] && C[i].set(q[0] / q[3], q[1] / q[3], q[2] / q[3])); }
+  const who = P3.map(near), rad = C.map(() => []); P3.forEach((p, i) => rad[who[i]].push(p.distanceTo(C[who[i]])));
+  const cl = C.map((c, i) => { const r = rad[i].sort((a, b) => a - b); return { i, c, n: r.length, r: (r[Math.floor(r.length * .95)] || .1) * 1.12, d: c.clone().sub(new THREE.Vector3(mid.x, mid.y - size.y * .25, mid.z)).normalize() }; }).filter((x) => x.n > 3);
+  const med = cl.map((x) => x.r).sort((a, b) => a - b)[cl.length >> 1], good = cl.filter((x) => x.r > med * .75 && x.r < med * 1.5).sort((a, b) => b.n / b.r ** 2 - a.n / a.r ** 2), pick = good.slice(0, tiles * 3).filter((_, i) => i % 3 === 1), out = [];
+  const inv = new Map(cl.map((x) => [x.i, x])), v = new THREE.Vector3(), w = new THREE.Vector3();
+  for (const x of l) if (!x.leaf && !x.trunk) {                                         // twig triangles by cluster, thick limbs left out
+    const P = x.m.geometry.attributes.position, ix = x.m.geometry.index.array; x.by = new Map();
+    for (let t = 0; t < ix.length; t += 3) { v.fromBufferAttribute(P, ix[t]); let e = 0; for (const q of [1, 2]) e = Math.max(e, w.fromBufferAttribute(P, ix[t + q]).distanceTo(v)); if (e > thin) continue; const c = inv.get(near(v)); if (!c || v.distanceTo(c.c) > c.r * .85) continue; (x.by.get(c.i) || x.by.set(c.i, []).get(c.i)).push(ix[t], ix[t + 1], ix[t + 2]); }
+  }
+  const only = new Set(pick.map((x) => x.i)), L = new Map(); lv.forEach((x, k) => { const ix = x.m.geometry.index.array; for (let t = 0; t < ix.length; t += 3) { const c = who[x.of.get(x.id[ix[t]])]; if (only.has(c)) { const q = k + ',' + c; (L.get(q) || L.set(q, []).get(q)).push(ix[t], ix[t + 1], ix[t + 2]); } } });
   for (const x of pick) {
-    const S = new THREE.Scene(), rr = x.r * over; for (const y of l) if (y.o.material.name.indexOf('trunk') < 0) { const h = sub(y.m.geometry, (c) => c.distanceTo(x.c) < rr); const m = new THREE.Mesh(h); m.userData = y.m.userData; m.userData.a.uniforms.dk.value = dk; S.add(m); }
-    const cam = new THREE.OrthographicCamera(-rr, rr, rr, -rr, 0, rr * 4); cam.position.copy(x.c).addScaledVector(x.d, rr * 2); cam.up.set(0, 1, 0); if (Math.abs(x.d.y) > .9) cam.up.set(0, 0, -1); cam.lookAt(x.c); cam.near = rr; cam.far = rr * 3; cam.updateProjectionMatrix(); out.push(grab(S, cam));
+    const S = new THREE.Scene(), add = (y, idx) => { if (!idx?.length) return; const h = y.m.geometry.clone(); h.setIndex(idx); const m = new THREE.Mesh(h); m.frustumCulled = false; m.userData = y.m.userData; m.userData.a.uniforms.dk.value = dk; S.add(m); };
+    lv.forEach((y, k) => add(y, L.get(k + ',' + x.i))); for (const y of l) if (y.by) add(y, y.by.get(x.i));
+    const rr = x.r, cam = new THREE.OrthographicCamera(-rr, rr, rr, -rr, 0, rr * 4); cam.position.copy(x.c).addScaledVector(x.d, rr * 2); cam.up.set(0, 1, 0); if (Math.abs(x.d.y) > .9) cam.up.set(0, 0, -1); cam.lookAt(x.c); cam.near = rr * .6; cam.far = rr * 3.4; cam.updateProjectionMatrix(); out.push(grab(S, cam));
   }
   const W = []; for (const x of l) if (!x.leaf) for (const [re, n, sl, lod = 0] of wood) if (new RegExp(re).test(x.o.material.name)) W.push({ ...simp(x.m.geometry, n, sl), mat: x.o.material.name, lod });
-  return { box: [box.min.toArray(), box.max.toArray()], cl: cl.map((x) => [...x.c.toArray(), x.r, ...x.d.toArray()].map((v) => +v.toFixed(3))), wood: W, tiles: out };
+  return { box: [box.min.toArray(), box.max.toArray()], leaves: P3.length, cl: cl.map((x) => [...x.c.toArray(), x.r, ...x.d.toArray()].map((v) => +v.toFixed(3))), wood: W, tiles: out };
 };
 /** Side view of a hand-made clump: parts [id, node regex, x, z, yaw, scale, stretch y]. frame [w, h] m. */
 window.clump = async ({ parts, w, h, dk = .55, px = [2048, 1024] }) => {

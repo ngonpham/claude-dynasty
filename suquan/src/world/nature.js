@@ -39,6 +39,17 @@ export const CUT_GLSL = /* glsl */`
     vec2 d = max(abs(dFdx(uv)), abs(dFdy(uv))) * px; a *= 1.0 + 0.28 * max(0.0, log2(max(d.x, d.y)));
     return clamp((a - 0.45) / max(fwidth(a), 0.02) + 0.5, 0.0, 1.0);
   }`;
+/** In place of <lights_physical_pars_fragment>: sun and fires also shine through a leaf. gThin (set it in the colour chunk) =
+ *  how much: round the terminator, and glowing yellow-green against the light. */
+export const LEAF_GLSL = /* glsl */`float gThin = 0.0;
+  #include <lights_physical_pars_fragment>
+  void RE_Direct_Leaf(const in IncidentLight l, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in PhysicalMaterial m, inout ReflectedLight o) {
+    RE_Direct_Physical(l, p, n, v, cn, m, o);
+    if (gThin > 0.0) { float d = dot(n, l.direction), wrap = max(0.0, (d + 0.55) / 1.55) * 0.75 - max(d, 0.0) * 0.6, back = pow(max(dot(v, -l.direction), 0.0), 3.0);
+      o.directDiffuse += l.color * BRDF_Lambert(m.diffuseColor) * vec3(1.2, 1.15, 0.5) * gThin * (max(wrap, 0.0) + 1.1 * back + 0.25 * max(-d, 0.0)); }
+  }
+  #undef RE_Direct
+  #define RE_Direct RE_Direct_Leaf`;
 /** World normal → the view-space `normal` of a standard material. */
 export const toView = (n) => `normalize((viewMatrix * vec4(${n}, 0.0)).xyz)`;
 
@@ -78,13 +89,14 @@ export function patchNatural(mat) {
           float m = max(dot(T, T), dot(B, B)); nWnrm = m > 0.0 ? normalize(n + (T * s.n.x + B * s.n.y) * inversesqrt(m) * amp) : n;
           return s;
         }`)
+      .replace('#include <lights_physical_pars_fragment>', LEAF_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
         nM = int(vNmat + 0.5); nWnrm = normalize(vNn) * (gl_FrontFacing ? 1.0 : -1.0); nRgh = -1.0; nCav = 1.0;
         vec3 nG = nWnrm; float nMac = nzNoise(vNp.xz * 0.23 + vNp.y * 0.31) * 0.6 + nzNoise(vNp.zx * 0.9 - vNp.y * 1.1) * 0.4;
         if ${FOLIAGE} {
           vec4 nC = vec4(1.0);
           ${CUT}
-          diffuseColor.a = cutA(nC.a, vNuv, nM == ${MAT.bamboo} ? 1024.0 : 2048.0); if (diffuseColor.a < 0.02) discard;
+          diffuseColor.a = cutA(nC.a, vNuv, nM == ${MAT.bamboo} ? 1024.0 : nM == ${MAT.crown} ? 3000.0 : 2048.0); gThin = 0.85; if (diffuseColor.a < 0.02) discard;
           if (nM == ${MAT.crown}) {                                               // the leaves' own normals over the crown's
             diffuseColor.rgb = nC.rgb * diffuseColor.rgb * 1.15; vec3 n0 = normalize(vNn), tn = texture2D(tNcrownN, vNuv).xyz * 2.0 - 1.0;
             vec2 dx = dFdx(vNuv), dy = dFdy(vNuv); vec3 pX = dFdx(vNp), pY = dFdy(vNp), cn = normalize(cross(pX, pY)); if (dot(cn, n0) < 0.0) cn = -cn;

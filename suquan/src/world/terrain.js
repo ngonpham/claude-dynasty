@@ -256,7 +256,7 @@ const turfHex = () => T.soil?.turf ?? SOIL.turf;
  *  edges, taller and drier toward the walls and the banks, with ferns, weeds and shrubs off the fight. Never on the road,
  *  in the rock or the water. */
 function greens(root) {
-  const r = makeRng(404), blades = [], bushes = [], x1 = X0 + (NX - 1) * S - 3, z1 = Z0 + (NZ - 1) * S - 3, wild = T.wild ?? 0.35, STEP = 0.5;
+  const r = makeRng(404), blades = [], bushes = { shrub: [], fern: [], weed: [], bush: [] }, x1 = X0 + (NX - 1) * S - 3, z1 = Z0 + (NZ - 1) * S - 3, wild = T.wild ?? 0.35, STEP = 0.5;
   for (let z = Z0 + 3; z < z1; z += STEP) for (let x = X0 + 3; x < x1; x += STEP) {
     const px = x + (r.next() - 0.5) * STEP * 1.5, pz = z + (r.next() - 0.5) * STEP * 1.5, k = node(px, pz), q = r.next(), inn = G.in[k];
     if (FIELDS.rects.some(([a, b, c, d]) => px > a - 0.4 && px < c + 0.4 && pz > b - 0.4 && pz < d + 0.4)) continue;
@@ -266,10 +266,14 @@ function greens(root) {
     const edge = smooth(4, -1, inn), tall = Math.max(edge, 1 - smooth(HW + 1, HW + 7, waterD(px, pz))), dry = r.next() < wild + 0.25 * tall;
     const h = (0.2 + 0.2 * d + 0.34 * tall * r.next()) * r.range(0.8, 1.25), v = r.range(0.85, 1.12), y = ground(px, pz) - 0.03;
     blades.push([px, y, pz, r.range(0.5, 0.85), dry ? h * 1.25 : h, r.range(0, 6.28), dry ? 1 : r.next() < 0.5 ? 0 : 3, new THREE.Color(v, v, v * 0.96)]);
-    if (tall > 0.5 && r.next() < 0.035) bushes.push([px, y - 0.05, pz, r.range(0.5, 1.3), r.range(0, 6.28), new THREE.Color(0.34, 0.46, 0.24).multiplyScalar(r.range(0.8, 1.2))]);
+    const e = r.next(), t = r.range(0.75, 1.15);
+    if (tall > 0.5 && e < 0.035) bushes.shrub.push([px, y - 0.05, pz, r.range(0.5, 1.3), r.range(0, 6.28), new THREE.Color(0.55, 0.7, 0.4).multiplyScalar(t)]);
+    else if (tall > 0.35 && e < 0.07) bushes.fern.push([px, y - 0.03, pz, r.range(0.4, 0.8), r.range(0, 6.28), new THREE.Color(t, t * 1.05, t * 0.8)]);
+    else if (d > 0.4 && e < 0.09) bushes.weed.push([px, y - 0.03, pz, r.range(0.3, 0.6), r.range(0, 6.28), new THREE.Color(t, t, t * 0.85)]);
+    else if (d > 0.3 && tall > 0.15 && e < 0.105) bushes.bush.push([px, y - 0.03, pz, r.range(0.5, 1), r.range(0, 6.28), new THREE.Color(t, t, t * 0.9)]);
   }
   meadow(root, blades, turfHex());
-  const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], bushes, { hide: 90 });
+  for (const [k, l] of Object.entries(bushes)) { const s = shrubGeometry(k); scatter(root, 'shrubs', [s, s], l, { hide: k === 'shrub' ? 90 : 55, cast: k === 'shrub' }); }
 }
 
 /** Scanned boulders at the cliff feet and along the field's edges, seated on the lowest ground under them, only on open
@@ -340,16 +344,17 @@ function cliffs() {
 /** Broad-leaved forest on the rock tops and the ground beyond the field: scanned trees (world/flora.js), thicker over
  *  def.terrain.pines [z0, z1], with shrubs under them. */
 function forest(root) {
-  const a = [], b = [], u = [], [pz0, pz1] = T.pines || [G.z0, G.z1], leaf = new THREE.Color(T.leaf ?? 0xffffff), r = makeRng(77);
+  const a = [], b = [], c = [], u = [], w = [], [pz0, pz1] = T.pines || [G.z0, G.z1], leaf = new THREE.Color(T.leaf ?? 0xffffff), r = makeRng(77);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const k = i + j * NX, t = TOP[k], x = X0 + i * S + (hash01(i, j, 24) - 0.5) * 1.6, z = Z0 + j * S + (hash01(i, j, 25) - 0.5) * 1.6, rockTop = !Number.isNaN(t) && t - G.h[k] > 3;
     if (!rockTop) continue;
     const q = hash01(i, j, 23), n = noise2(x * 0.06, z * 0.06, 31), y = topAt(x, z), sh = leaf.clone().multiplyScalar(0.95 + 0.5 * hash01(i, j, 8)); sh.r *= 0.88 + 0.3 * hash01(i, j, 9); sh.b *= 0.72; sh.g *= 1.08;
-    if (q < 0.05 + 0.13 * smooth(0.35, 0.7, n) + 0.04 * smooth(pz0, pz1, z)) (hash01(i, j, 27) < 0.72 ? a : b).push([x, y - 0.3, z, (hash01(i, j, 27) < 0.72 ? 1.5 : 2.1) * (0.8 + hash01(i, j, 26) * 0.75), hash01(i, j, 3) * 6.28, sh, 0.06]);
-    else if (q > 0.72) u.push([x, y - 0.15, z, r.range(1.1, 2.6), r.range(0, 6.28), new THREE.Color(0.32, 0.44, 0.22).multiply(leaf).multiplyScalar(r.range(0.7, 1.15))]);
+    if (q < 0.05 + 0.13 * smooth(0.35, 0.7, n) + 0.04 * smooth(pz0, pz1, z)) { const w = hash01(i, j, 27), k = w < 0.62 ? 0 : w < 0.86 ? 1 : 2; [a, b, c][k].push([x, y - 0.3, z, [1.5, 2.1, 0.42][k] * (0.8 + hash01(i, j, 26) * 0.75), hash01(i, j, 3) * 6.28, sh, 0.06]); }
+    else if (q > 0.62 && q < 0.72) w.push([x, y - 0.1, z, r.range(0.7, 1.3), r.range(0, 6.28), new THREE.Color(0.95, 1.1, 0.8).multiply(leaf).multiplyScalar(r.range(0.7, 1.1))]);
+    else if (q > 0.72) u.push([x, y - 0.15, z, r.range(1.1, 2.6), r.range(0, 6.28), new THREE.Color(0.55, 0.68, 0.4).multiply(leaf).multiplyScalar(r.range(0.7, 1.15))]);
   }
-  scatter(root, 'pines', [treeGeometry('small', 0), treeGeometry('small', 1)], a); scatter(root, 'pines', [treeGeometry('isle', 0), treeGeometry('isle', 1)], b);
-  const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], u, { hide: 170 });
+  scatter(root, 'pines', [treeGeometry('small', 0), treeGeometry('small', 1)], a); scatter(root, 'pines', [treeGeometry('isle', 0), treeGeometry('isle', 1)], b); scatter(root, 'pines', [treeGeometry('jaca', 0), treeGeometry('jaca', 1)], c);
+  const s = shrubGeometry(); scatter(root, 'shrubs', [s, s], u, { hide: 170 }); const f = shrubGeometry('fern'); scatter(root, 'shrubs', [f, f], w, { hide: 70, cast: false });
 }
 
 // ---------------------------------------------------------------- distant mountains
