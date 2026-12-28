@@ -10,6 +10,9 @@ export const MAT = { plain: 0, wood: 1, rock: 2, leaf: 3, bamboo: 4, thatch: 5, 
 /** What the dressing tells the ground crew (world.js plants after the set is up): paddies [x0, z0, x1, z1], water sheets [x, y, z, w, d], low dikes [ax, az, bx, bz, height, crown width]. */
 export const FIELDS = { rects: [], water: [], dikes: [] };
 
+// a wet glint of the sun runs past what a half-float pixel holds, and one infinite pixel spoils every blur after it
+THREE.ShaderChunk.opaque_fragment = 'outgoingLight = min(max(outgoingLight, vec3(0.0)), vec3(14.0));\n' + THREE.ShaderChunk.opaque_fragment;
+
 const DOM = typeof document !== 'undefined', pending = new Set();
 /** An image under world/tex, counted by natureReady(). */
 export const texture = (file, srgb = true) => {

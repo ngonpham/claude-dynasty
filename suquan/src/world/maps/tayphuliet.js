@@ -115,10 +115,10 @@ export default {
   },
   fog: [36, 290],
   post: { sat: 1.22, rays: 1.1, rayTint: [1.0, 0.62, 0.3], exposure: 1.4, hazeMax: 0.16, hazeCool: [0.17, 0.15, 0.21], hazeWarm: [0.5, 0.3, 0.16], natural: { shadowTint: [0.86, 0.97, 1.2], sat: 0.98 } },
-  light: { hemi: [0x8a90b4, 0x5e5644, 3.4], sun: [0xffc194, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], keyK: 0.45, fire: 0xff7a30, fill: [-400, -390, 0.8] },
+  light: { hemi: [0x8a90b4, 0x5e5644, 3.4], sun: [0xffca98, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], keyK: 0.45, fire: 0xff7a30, fill: [-400, -390, 0.8] },
   castle: null,
   terrain: {
-    soil: { packed: 0x7f7262, stony: 0x665a4c, turf: 0x57602e }, puddles: 0.1, wet: 0.12,
+    soil: { packed: 0x7a6d52, stony: 0x62573f, turf: 0x57602e }, puddles: 0.1, wet: 0.12,
     pave: () => -2,                                                          // country lanes and beaten earth
     bare: (x, z) => (z > 20 && z < 112 && Math.abs(x) < 50) || (z > -186 && z < -150 && Math.abs(x) < 26) || (z > 112 && z < 147 && Math.abs(x) < 14) || (z > 144 && z < 194 && Math.abs(x) < 15),
     rock: () => -9,                                                            // no bare rock: earth and grass

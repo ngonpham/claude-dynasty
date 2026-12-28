@@ -292,7 +292,7 @@ export function lotus(k, x, y, z, r = 4) {
 export function boat(k, x, y, z, yaw = 0, { len = 9, dragon = false, roof = true } = {}) {
   const L = k.local(x, y, z, yaw), W = len * 0.24, wood = dragon ? 0x4a2a1c : 0x544334;
   L(0, 0, 0, [1, 1, 1], form(wood, (E) => {                                                              // planked hull: a swept shell, its deck
-    const half = (v) => (W / 2) * Math.max(0.05, 1 - Math.abs(2 * v - 1) ** 2.6), sheer = (v) => 0.78 + 0.75 * Math.abs(2 * v - 1) ** 3;
+    const half = (v) => (W / 2) * Math.max(0.012, 1 - Math.abs(2 * v - 1) ** 2.6), sheer = (v) => 0.78 + 0.75 * Math.abs(2 * v - 1) ** 3;
     E.sheet(12, 26, (u, v) => { const t = (u - 0.5) * Math.PI, k = Math.sin(t), yy = sheer(v) * (1 - Math.cos(t) ** 0.8) + 0.04; return [half(v) * Math.sign(k) * Math.abs(k) ** 0.6, yy, (v - 0.5) * len, u * W * 1.6, (v - 0.5) * len, 0.7 + 0.4 * Math.abs(k)]; });
     E.color(wood, 1.25); E.sheet(2, 20, (u, v) => { const q = 0.04 + v * 0.92; return [(u - 0.5) * 1.9 * half(q), 0.42 + 0.5 * Math.abs(2 * q - 1) ** 3, (q - 0.5) * len, u * W, q * len]; }, -1);
     E.color(wood, 1.5); for (const sx of [-1, 1]) E.sheet(6, 26, (u, v) => { const a = u * TAU; return [sx * half(v) + Math.cos(a) * 0.07, sheer(v) + 0.05 + Math.sin(a) * 0.07, (v - 0.5) * len, a * 0.1, v * len]; });   // gunwales

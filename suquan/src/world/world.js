@@ -28,7 +28,7 @@ export function createWorld(scene, post) {
   /** Bake the current dome (with a flat ground of the map's colour under it) into the environment light. */
   const bakeEnv = () => {
     const s = new THREE.Scene(), sky = createSky(), hz = def?.light?.ground ?? 0x4a4030;
-    sky.material.side = THREE.BackSide; s.add(sky);
+    sky.material.side = THREE.BackSide; if (sky.material.uniforms?.uK) sky.material.uniforms.uK.value = 1; s.add(sky);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(800, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hz })); floor.position.y = -8; s.add(floor);
     const rt = pmrem.fromScene(s, 0.02, 0.1, 1000);
     scene.environment = rt.texture; env?.dispose(); env = rt;

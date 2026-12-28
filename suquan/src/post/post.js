@@ -4,6 +4,7 @@
 //                     sunlight beyond the shadow box in g: the map's own far shadow map (world.js sets post.far), blurred
 //                     along surfaces
 //   atmos  → atmosRT  full res: both shades applied, then aerial perspective + backlit dust; alpha = view distance
+//   last pass: edges smoothed on the graded picture (after FXAA 3.11, T. Lottes), what MSAA leaves at bright silhouettes
 //   dof / bloom / rays / final as in the engine, minus palette quantisation, scan rows, colour fringe and square bokeh.
 // Rendering at devicePixelRatio (up to 1.5) that steps down when frames run long. A map's own post keys
 // (def.post) apply on top of NATURAL except the ones that carry the retro look (KEEP).
@@ -265,6 +266,23 @@ const FinalShader = /* glsl */`
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
   }`;
 
+const EdgeShader = /* glsl */`
+  uniform sampler2D tPic; uniform vec2 uTexel; varying vec2 vUv;
+  float lu(vec2 uv) { return dot(texture2D(tPic, uv).rgb, vec3(0.299, 0.587, 0.114)); }
+  void main() {
+    vec2 t = uTexel, p = vUv; vec4 c = texture2D(tPic, p); float m = dot(c.rgb, vec3(0.299, 0.587, 0.114)), n = lu(p + vec2(0.0, t.y)), s = lu(p - vec2(0.0, t.y)), e = lu(p + vec2(t.x, 0.0)), w = lu(p - vec2(t.x, 0.0));
+    float hi = max(m, max(max(n, s), max(e, w))), lo = min(m, min(min(n, s), min(e, w))), rg = hi - lo; gl_FragColor = c; if (rg < max(0.045, hi * 0.14)) return;
+    float ne = lu(p + t), sw = lu(p - t), nw = lu(p + vec2(-t.x, t.y)), se = lu(p + vec2(t.x, -t.y));
+    float eH = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e), eV = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s); bool hz = eH >= eV;
+    float a = hz ? s : w, b = hz ? n : e, ga = abs(a - m), gb = abs(b - m), st = hz ? t.y : t.x; bool neg = ga >= gb; if (neg) st = -st;
+    float g = max(ga, gb) * 0.25, la = 0.5 * (m + (neg ? a : b)); vec2 q = p + (hz ? vec2(0.0, st * 0.5) : vec2(st * 0.5, 0.0)), o = hz ? vec2(t.x, 0.0) : vec2(0.0, t.y), q1 = q - o, q2 = q + o;
+    float l1 = lu(q1) - la, l2 = lu(q2) - la; bool d1 = abs(l1) >= g, d2 = abs(l2) >= g; float k = 1.0;
+    for (int i = 0; i < 9 && !(d1 && d2); i++) { k = i < 3 ? 1.0 : i < 6 ? 2.0 : 4.0; if (!d1) { q1 -= o * k; l1 = lu(q1) - la; d1 = abs(l1) >= g; } if (!d2) { q2 += o * k; l2 = lu(q2) - la; d2 = abs(l2) >= g; } }
+    float r1 = hz ? p.x - q1.x : p.y - q1.y, r2 = hz ? q2.x - p.x : q2.y - p.y, off = 0.5 - min(r1, r2) / (r1 + r2); if (((r1 < r2 ? l1 : l2) < 0.0) == (m - la < 0.0)) off = 0.0;
+    float av = (2.0 * (n + s + e + w) + ne + nw + se + sw) / 12.0, sb = smoothstep(0.0, 1.0, clamp(abs(av - m) / rg, 0.0, 1.0)); off = max(off, sb * sb * 0.55);
+    gl_FragColor = vec4(texture2D(tPic, p + (hz ? vec2(0.0, off * st) : vec2(off * st, 0.0))).rgb, 1.0);
+  }`;
+
 // What the eye adapts to: log luminance of the surroundings (1/16 res, blurred wide). The final pass opens the shade and
 // holds the sky by it, as a photographer's dodge and burn would, before the one curve for everything.
 const LumShader = /* glsl */`
@@ -277,10 +295,10 @@ const LumBlur = /* glsl */`
 const mat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader: quadVS, fragmentShader, uniforms: { ...pUniforms(), ...uniforms }, depthTest: false, depthWrite: false, toneMapped: false });
 const v3 = (a) => new THREE.Vector3(...a);
 
-const NATURAL = { levels: 255, dither: 1, ca: 0, rowNoise: 0, streak: 0, grain: 0.008, vignette: 0.16, bottom: 0.06, sharpen: 0.28,
+const NATURAL = { levels: 255, dither: 1, ca: 0, rowNoise: 0, streak: 0, grain: 0.008, vignette: 0.16, bottom: 0.06, sharpen: 0.22,
   tmContrast: 1.72, tmMidOut: 0.15, sat: 1.03, lift: 0.003, shadowTint: [0.94, 0.99, 1.08], highTint: [1.03, 1.0, 0.94],
-  nearBlur: 5, farBlur: 0.25, bloom: 0.45, rays: 0.55 };
-const KEEP = ['levels', 'dither', 'ca', 'rowNoise', 'streak', 'grain', 'tmContrast', 'tmMidOut', 'sat', 'nearBlur', 'farBlur', 'bottom', 'vignette', 'shadowTint', 'highTint'];
+  nearBlur: 5, farBlur: 0.25, bloom: 0.45, rays: 0.55, skyGain: 1 };
+const KEEP = ['skyGain', 'levels', 'dither', 'ca', 'rowNoise', 'streak', 'grain', 'tmContrast', 'tmMidOut', 'sat', 'nearBlur', 'farBlur', 'bottom', 'vignette', 'shadowTint', 'highTint'];
 const natural = (def = {}) => { const m = { ...NATURAL, ...def }; for (const k of KEEP) m[k] = NATURAL[k]; return { ...m, ...def.natural }; };   // def.post.natural: a map's own say after all
 
 export function createPost({ canvas, width, height }) {
@@ -329,6 +347,7 @@ export function createPost({ canvas, width, height }) {
   }));
   const dof = new FullScreenQuad(mat(DofShader, { tAtmos: { value: atmosRT.texture }, uTexel: { value: new THREE.Vector2() }, ...dofU }));
   const rays = new FullScreenQuad(mat(RaysShader, { tAtmos: { value: atmosRT.texture }, uSunUv: { value: new THREE.Vector2() }, uAspect: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 } }));
+  const picRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }), edge = new FullScreenQuad(mat(EdgeShader, { tPic: { value: picRT.texture }, uTexel: { value: new THREE.Vector2() } }));
   const lum = new FullScreenQuad(mat(LumShader, { tDof: { value: dofRT.texture }, uPix: { value: new THREE.Vector2() } })), lumBlur = new FullScreenQuad(mat(LumBlur, { tLum: { value: null }, uDir: { value: new THREE.Vector2() } }));
   const sunNdc = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const fin = new FullScreenQuad(mat(FinalShader, {
@@ -357,7 +376,7 @@ export function createPost({ canvas, width, height }) {
     for (const r of aoRT) r.setSize(hw, hh);
     const lw = Math.max(8, Math.round(hw / 8)), lh = Math.max(8, Math.round(hh / 8)); for (const r of lumRT) r.setSize(lw, lh); lum.material.uniforms.uPix.value.set(1 / lw, 1 / lh);
     ao.material.uniforms.uTexel.value.set(1 / w, 1 / h); atmos.material.uniforms.uAoTexel.value.set(1 / hw, 1 / hh);
-    sceneRT.setSize(w, h); atmosRT.setSize(w, h); dofRT.setSize(hw, hh); raysRT.setSize(hw, hh);
+    picRT.setSize(w, h); edge.material.uniforms.uTexel.value.set(1 / w, 1 / h); sceneRT.setSize(w, h); atmosRT.setSize(w, h); dofRT.setSize(hw, hh); raysRT.setSize(hw, hh);
     rays.material.uniforms.uAspect.value.set(w / h, 1);
     bloom.setSize(hw, hh);
     fin.material.uniforms.uRes.value.set(w, h);
@@ -443,7 +462,8 @@ export function createPost({ canvas, width, height }) {
       }
 
       g.uTime.value = time; g.uFlash.value = flash;
-      renderer.setRenderTarget(null); fin.render(renderer);
+      renderer.setRenderTarget(picRT); fin.render(renderer);
+      renderer.setRenderTarget(null); edge.render(renderer);
     },
   };
 }

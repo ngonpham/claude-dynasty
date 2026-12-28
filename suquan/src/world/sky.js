@@ -31,7 +31,7 @@ export function createSky() {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { ...old.uniforms, uTime: { value: 0 } }, vertexShader: old.vertexShader,
     fragmentShader: old.fragmentShader.slice(0, old.fragmentShader.indexOf('float fbm')) + /* glsl */`
-      uniform sampler2D tSky; uniform vec3 uHazeC, uGain; uniform float uTurn, uHz, uSun;
+      uniform sampler2D tSky; uniform vec3 uHazeC, uGain; uniform float uTurn, uHz, uSun, uK;
       void main() {
         vec3 d = normalize(vDir); float el = degrees(asin(clamp(d.y, -1.0, 1.0)));
         // half a millimetre of drift: the clouds are a picture, the haze under them is not
@@ -41,11 +41,11 @@ export function createSky() {
         c += dwGlow * (pow(s, 90.0) * 0.25 + pow(s, 1200.0) * 1.6) * uSun;
         vec3 hz = dwHaze(normalize(vec3(d.x, 0.0, d.z) + vec3(0.0, dwSun.y, 0.0)), uHazeC);
         c = mix(c, hz, uHz * exp(-max(el, 0.0) / 5.0));
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c * uK, 1.0);                                     // the sky a stop down against the ground (here, not in post: edges stay clean)
       }`,
   });
   // the picture's left edge is west of its middle: u grows clockwise seen from inside
-  Object.assign(mat.uniforms, { tSky: { value: null }, uHazeC: { value: HAZE.clone() }, uGain: { value: new THREE.Vector3(tint.r * g, tint.g * g, tint.b * g) }, uTurn: { value: (P.u ?? 0.5) - SUN_AZ / (Math.PI * 2) }, uHz: { value: P.haze ?? 0.6 }, uSun: { value: P.sun ?? 1 } });
+  Object.assign(mat.uniforms, { tSky: { value: null }, uHazeC: { value: HAZE.clone() }, uGain: { value: new THREE.Vector3(tint.r * g, tint.g * g, tint.b * g) }, uTurn: { value: (P.u ?? 0.5) - SUN_AZ / (Math.PI * 2) }, uHz: { value: P.haze ?? 0.6 }, uSun: { value: P.sun ?? 1 }, uK: { value: 0.5 } });
   // the picture outlives the map (world.js disposes a set's uniform textures): hand it over behind a getter
   const pic = imgs.get(P.img); Object.defineProperty(mat.uniforms.tSky, 'value', { get: () => pic, enumerable: true });
   shared = { tSky: mat.uniforms.tSky, uGain: mat.uniforms.uGain, uTurn: mat.uniforms.uTurn };

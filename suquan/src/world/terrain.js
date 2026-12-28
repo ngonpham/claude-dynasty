@@ -172,9 +172,9 @@ function splatMaterial() {
         alb *= vColor.rgb;
         // rain and river: dark when damp, water standing in the hollows
         float damp = clamp(max(uWet, vSoil.x * 0.8), 0.0, 1.0), pool = uPud * 0.62 + damp * 0.2 + (fbm3(w * 0.21 + 60.0) - 0.5) * 1.1 + (0.5 - hh) * 0.16 - 0.18 * wTurf - 0.55 * (1.0 - vGn.y) * 6.0;
-        float pud = smoothstep(0.47, 0.53, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
+        float pw = max(0.03, fwidth(pool) * 1.2), pud = smoothstep(0.5 - pw, 0.5 + pw, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
         alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.62, max(damp * 0.6, rim * 0.6));
-        alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, step(0.5, pud)); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
+        alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, smoothstep(0.35, 0.65, pud)); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
         tn.xy *= mix(1.3, 0.45, smoothstep(9.0, 45.0, ds));
         gCav = mix(0.5 + 0.5 * smoothstep(0.0, 0.45, hh), 1.0, pud);
         gNrm = normalize(vec3(vGn.x * (1.0 - pud) + tn.x, vGn.y * max(tn.z, 0.3), vGn.z * (1.0 - pud) - tn.y));
@@ -453,7 +453,7 @@ function mountains() {
       float mN(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return textureLod(tNoi, (i + f + 0.5) / 256.0, 0.0).r; }
       float mH(vec2 p) { float g = mN(vec2(p.x * 0.045 + mN(p * 0.02) * 1.5, p.y * 0.012)); return -abs(g - 0.5) * 26.0 + mN(p * 0.13 + 5.0) * 3.4 + mN(p * 0.36 + 9.0) * 1.7 + mN(p * 0.8) * 0.7; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 rel = vMp.xz - uMid; float R = length(rel), an = atan(rel.x, rel.y); vec2 p = vec2(an * R, vMp.y * 1.35), e = vec2(1.1, 0.0);
+      vec2 rel = vMp.xz - uMid; float R = length(rel), an = atan(rel.x, rel.y); vec2 p = vec2(an * R, vMp.y * 1.2 + R * 0.6), e = vec2(1.1, 0.0);
       float h0 = mH(p); vec2 g = vec2(mH(p + e.xy) - h0, mH(p + e.yx) - h0) / e.x; vec3 tn = vec3(cos(an), 0.0, -sin(an));
       float sh = 0.72 + 0.5 * clamp(-g.x * dot(uL, tn) - g.y * 0.7, -1.0, 1.0) + 0.014 * h0 + 0.26 * mN(p * 0.55 + 3.0); float far = smoothstep(300.0, 700.0, R);
       diffuseColor.rgb *= mix(vec3(1.0), sh * mix(vec3(0.86, 1.0, 0.78), vec3(1.12, 1.04, 0.86), mN(p * 0.07 + 30.0)), mix(0.95, 0.4, far));`);
