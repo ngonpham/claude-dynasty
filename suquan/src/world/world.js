@@ -39,7 +39,7 @@ export function createWorld(scene, post) {
     if (!now) return;
     if (now !== root) { plant(now); const g = now.getObjectByName('ground'); if (g) cells(g, 44); }   // (maps sink their river beds into the ground mesh first)
     if (now !== root) now.traverse((o) => {
-      if (o.name === 'fallen') bakeInto(o.geometry, 'wrap', 0x4a2a22, { l: 1, lie: true });
+      if (o.name === 'fallen') bakeInto(o.geometry, 'wrap', 0x8a6c5a, { l: 1, lie: true });
       const m = o.material?.map;
       if (m?.isCanvasTexture && m.magFilter === THREE.NearestFilter) { m.magFilter = THREE.LinearFilter; m.anisotropy = 8; m.needsUpdate = true; }   // banners
     });

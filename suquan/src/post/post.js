@@ -29,7 +29,7 @@ const P = {
   nearBlur: 26, farBlur: 0.6, bandNear: 1.4, bandFar: 5,          // DoF: CoC in half-res px, bands in metres
   bloom: 0.75, bloomRadius: 0.1, bloomThreshold: 1.5, bloomKnee: 0.5, bloomCool: 1.5, hdrClamp: 2.5,
   rays: 0.9, rayTint: [1.0, 0.7, 0.4], rayDecay: 0.965, rayReach: 0.85,   // god rays: gain, colour, falloff per tap, reach (fraction of the way to the sun)
-  sharpen: 0.35, streak: 0.05, rowNoise: 0.01, ca: 1.3, grain: 0.025, levels: 72, dither: 0.6, vignette: 0.3, bottom: 0.25,
+  local: 0.35, localMid: 0.11, sharpen: 0.35, streak: 0.05, rowNoise: 0.01, ca: 1.3, grain: 0.025, levels: 72, dither: 0.6, vignette: 0.3, bottom: 0.25,
 };
 const uName = (k) => 'u' + k[0].toUpperCase() + k.slice(1);
 const pUniforms = () => Object.fromEntries(Object.entries(P).map(([k, v]) => [uName(k), { value: Array.isArray(v) ? new THREE.Vector3(...v) : v }]));
@@ -101,7 +101,7 @@ const AtmosShader = /* glsl */`
     float dd = min(dist, 400.0);
     c += uInscatter * pow(max(mu, 0.0), 4.0) * (1.0 - exp(-dd / uInscatterDist)) + uSunBurst * pow(max(mu, 0.0), 16.0) * (1.0 - exp(-dd / (3.0 * uInscatterDist)));
     // tame stacked additive fire before bloom; hue-preserving (scale, not per-channel clip) so flames stay orange
-    float cm = max(c.r, max(c.g, c.b));
+    float cm = max(c.r, max(c.g, c.b)); if (!(cm >= 0.0 && cm < 6e4)) { c = vec3(0.05); cm = 0.05; }   // one bad pixel must not spread through the blurs
     gl_FragColor = vec4(c * min(1.0, uHdrClamp / max(cm, 1e-4)), dist);
   }`;
 
@@ -194,7 +194,7 @@ const RaysShader = /* glsl */`
   }`;
 
 const FinalShader = /* glsl */`
-  uniform sampler2D tSharp, tDof, tBloom, tRays; uniform vec2 uRes; uniform float uTime, uFlash, uRayGain;
+  uniform sampler2D tSharp, tDof, tBloom, tRays, tLum; uniform float uLocal, uLocalMid; uniform vec2 uRes; uniform float uTime, uFlash, uRayGain;
   uniform vec3 uRayTint;
   uniform float uExposure, uTmContrast, uTmShoulder, uTmB, uTmC, uKnee, uHotDesat, uSat, uLift, uTintLo, uTintHi, uSharpen, uStreak, uRowNoise, uCa, uGrain, uLevels, uDither, uVignette, uBottom;
   uniform vec3 uShadowTint, uHighTint;
@@ -238,7 +238,7 @@ const FinalShader = /* glsl */`
     // golden-hour grade in scene-linear (before the curve, so its shoulder also rolls off the tinted highlights):
     // split tone — cool mauve-blue shade, peach-gold light; blue-dominant pixels (spear arc, tassel, teal trim) keep
     // their cool, the arc is the one cool light in the frame — then saturation
-    c *= uExposure;
+    float lb = texture2D(tLum, vUv).r - log(uLocalMid); c *= uExposure * clamp(exp(-lb * uLocal * (lb > 0.0 ? 0.7 : 1.0)), 0.6, 2.2);
     float L = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
     float cool = smoothstep(0.0, 0.25, (c.b - c.r) / max(c.b, 1e-4));
     // (emissive-hot light — musou burst, flashes — fades back to neutral so it still burns to white, not cream)
@@ -265,11 +265,20 @@ const FinalShader = /* glsl */`
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
   }`;
 
+// What the eye adapts to: log luminance of the surroundings (1/16 res, blurred wide). The final pass opens the shade and
+// holds the sky by it, as a photographer's dodge and burn would, before the one curve for everything.
+const LumShader = /* glsl */`
+  uniform sampler2D tDof; uniform vec2 uPix; varying vec2 vUv;
+  void main() { float s = 0.0; for (int i = 0; i < 16; i++) { vec3 c = texture2D(tDof, vUv + (vec2(i & 3, i >> 2) - 1.5) * 0.25 * uPix).rgb; s += log(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.004, 1.5)); } gl_FragColor = vec4(s / 16.0, 0.0, 0.0, 1.0); }`;
+const LumBlur = /* glsl */`
+  uniform sampler2D tLum; uniform vec2 uDir; varying vec2 vUv;
+  void main() { float s = 0.0, w = 0.0; for (int i = -8; i <= 8; i++) { float k = exp(-float(i * i) / 26.0); s += texture2D(tLum, vUv + uDir * float(i)).r * k; w += k; } gl_FragColor = vec4(s / w, 0.0, 0.0, 1.0); }`;
+
 const mat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader: quadVS, fragmentShader, uniforms: { ...pUniforms(), ...uniforms }, depthTest: false, depthWrite: false, toneMapped: false });
 const v3 = (a) => new THREE.Vector3(...a);
 
 const NATURAL = { levels: 255, dither: 1, ca: 0, rowNoise: 0, streak: 0, grain: 0.008, vignette: 0.16, bottom: 0.06, sharpen: 0.28,
-  tmContrast: 1.9, tmMidOut: 0.15, sat: 1.05, lift: 0.003, shadowTint: [0.94, 0.99, 1.08], highTint: [1.03, 1.0, 0.94],
+  tmContrast: 1.72, tmMidOut: 0.15, sat: 1.03, lift: 0.003, shadowTint: [0.94, 0.99, 1.08], highTint: [1.03, 1.0, 0.94],
   nearBlur: 5, farBlur: 0.25, bloom: 0.45, rays: 0.55 };
 const KEEP = ['levels', 'dither', 'ca', 'rowNoise', 'streak', 'grain', 'tmContrast', 'tmMidOut', 'sat', 'nearBlur', 'farBlur', 'bottom', 'vignette', 'shadowTint', 'highTint'];
 const natural = (def = {}) => { const m = { ...NATURAL, ...def }; for (const k of KEEP) m[k] = NATURAL[k]; return { ...m, ...def.natural }; };   // def.post.natural: a map's own say after all
@@ -285,6 +294,7 @@ export function createPost({ canvas, width, height }) {
   const atmosRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const dofRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
   const raysRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  const lumRT = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(320, 180), P.bloom, P.bloomRadius, P.bloomThreshold);
   bloom.blendMaterial.visible = false;          // don't add onto dofRT: the final pass adds the bloom to both branches
   // prefilter: soft knee instead of a hard cut (no popping), and blue-dominant light (the spear arc, the one cool
@@ -319,9 +329,10 @@ export function createPost({ canvas, width, height }) {
   }));
   const dof = new FullScreenQuad(mat(DofShader, { tAtmos: { value: atmosRT.texture }, uTexel: { value: new THREE.Vector2() }, ...dofU }));
   const rays = new FullScreenQuad(mat(RaysShader, { tAtmos: { value: atmosRT.texture }, uSunUv: { value: new THREE.Vector2() }, uAspect: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 } }));
+  const lum = new FullScreenQuad(mat(LumShader, { tDof: { value: dofRT.texture }, uPix: { value: new THREE.Vector2() } })), lumBlur = new FullScreenQuad(mat(LumBlur, { tLum: { value: null }, uDir: { value: new THREE.Vector2() } }));
   const sunNdc = new THREE.Vector3(), camFwd = new THREE.Vector3();
   const fin = new FullScreenQuad(mat(FinalShader, {
-    tSharp: { value: atmosRT.texture }, tDof: { value: dofRT.texture }, tBloom: { value: bloom.renderTargetsHorizontal[0].texture }, tRays: { value: raysRT.texture }, uRayGain: { value: 0 },
+    tSharp: { value: atmosRT.texture }, tDof: { value: dofRT.texture }, tBloom: { value: bloom.renderTargetsHorizontal[0].texture }, tRays: { value: raysRT.texture }, tLum: { value: lumRT[0].texture }, uRayGain: { value: 0 },
     uRes: { value: new THREE.Vector2(1280, 720) }, uTime: { value: 0 }, uFlash: { value: 0 }, uTmB: { value: 0 }, uTmC: { value: 0 }, ...dofU,
   }));
   // the current look: P with the map's overrides (setLook); every key is uniform u<K> in each pass
@@ -344,6 +355,7 @@ export function createPost({ canvas, width, height }) {
     renderer.setSize(w, h, false);
     const hw = Math.round(w / 2), hh = Math.round(h / 2);
     for (const r of aoRT) r.setSize(hw, hh);
+    const lw = Math.max(8, Math.round(hw / 8)), lh = Math.max(8, Math.round(hh / 8)); for (const r of lumRT) r.setSize(lw, lh); lum.material.uniforms.uPix.value.set(1 / lw, 1 / lh);
     ao.material.uniforms.uTexel.value.set(1 / w, 1 / h); atmos.material.uniforms.uAoTexel.value.set(1 / hw, 1 / hh);
     sceneRT.setSize(w, h); atmosRT.setSize(w, h); dofRT.setSize(hw, hh); raysRT.setSize(hw, hh);
     rays.material.uniforms.uAspect.value.set(w / h, 1);
@@ -411,6 +423,9 @@ export function createPost({ canvas, width, height }) {
       u.uNearScale.value = THREE.MathUtils.clamp(8 / f, 0.25, 1);   // wide/high shots: no tilt-shift miniature at the bottom
       u.uFocus.value = f; u.uBandN.value = Math.max(L.bandNear, f * 0.22); u.uBandF.value = Math.max(L.bandFar, f * 0.6);
       renderer.setRenderTarget(dofRT); dof.render(renderer);
+      renderer.setRenderTarget(lumRT[0]); lum.render(renderer); const lb = lumBlur.material.uniforms;
+      lb.tLum.value = lumRT[0].texture; lb.uDir.value.set(1 / lumRT[0].width, 0); renderer.setRenderTarget(lumRT[1]); lumBlur.render(renderer);
+      lb.tLum.value = lumRT[1].texture; lb.uDir.value.set(0, 1 / lumRT[0].height); renderer.setRenderTarget(lumRT[0]); lumBlur.render(renderer);
 
       bloom.render(renderer, null, dofRT, 1 / 60, false);
 

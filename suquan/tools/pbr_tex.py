@@ -12,7 +12,7 @@ S = 1024
 LAYERS = [('packed', 'dirt_floor', 2.07), ('stony', 'rocky_trail_02', 2.0), ('turf', 'leafy_grass', 2.0), ('mud', 'brown_mud_03', 1.3), ('pave', 'grey_stone_path', 1.8),
           ('burnt', 'burned_ground_01', 1.0), ('plank', 'weathered_brown_planks', 1.8), ('grain', 'fine_grained_wood', 0.6), ('thatch', 'thatch_roof_angled', 0.54), ('tile', 'clay_roof_tiles', 4.0),
           ('clay', 'excavated_soil_wall', 2.0), ('cliff', 'marble_cliff_01', 4.3), ('rock', 'rock_boulder_dry', 1.8), ('weave', 'bamboo_wall_02', 1.7), ('poles', 'bamboo_wall', 2.0),
-          ('bark', 'bark_brown_02', 1.0), ('brick', 'worn_brick_wall', 2.0), ('block', 'japanese_stone_wall', 1.9)]
+          ('bark', 'bark_brown_02', 1.0), ('brick', 'worn_brick_wall', 2.0), ('block', 'japanese_stone_wall', 1.9), ('karst', 'marble_cliff_06', 8.1), ('litter', 'forest_leaves_03', 2.3)]
 # map: (id, gain, elevation (deg) the sun / glow is lifted by)
 SKIES = {'hoalu': 'kloppenheim_06_puresky', 'tayphuliet': 'belfast_sunset_puresky', 'dodong': 'overcast_soil_puresky', 'phongchau': 'kloppenheim_02_puresky'}
 

@@ -104,19 +104,30 @@ function grassAt(x, z) {
  *  { packed, stony, turf, mud, pave }, sRGB hex). aGrass = grass 0..1; aPave = [plaza / noise mask, road distance]; aSoil =
  *  [damp 0..1, burnt 0..1]. Where it is wet the hollows fill with standing water that mirrors the sky. */
 const SOIL = { packed: 0x9c8264, stony: 0x7d6750, turf: 0x5d6632, mud: 0x4a3d2e, pave: 0x8b857a };
+const SUN3 = new THREE.Vector3(0.4, 0.4, 0.8);
 function splatMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), C = { ...SOIL, ...T.soil };
   m.customProgramCacheKey = () => 'ground';
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 }, uRoad: { value: T.road ?? 0 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
+    Object.assign(sh.uniforms, SURF, { uWet: WET, uPud: { value: T.puddles ?? 0.12 }, uRoad: { value: T.road ?? 0 }, uSunW: { value: SUN3 } }, Object.fromEntries(Object.keys(SOIL).map((k) => ['c_' + k, { value: new THREE.Color(C[k]) }])));
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aPave, aSoil; varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrass = aGrass; vGp = position; vPave = aPave; vSoil = aSoil; vGn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying float vGrass; varying vec3 vGp; varying vec2 vPave, vSoil; varying vec3 vGn;
       uniform float uWet, uPud, uRoad; uniform vec3 ${Object.keys(SOIL).map((k) => 'c_' + k).join(', ')};
       vec3 gNrm; float gR, gCav, gMir;
+      uniform vec3 uSunW;
       const vec3 L3 = vec3(0.3, 0.55, 0.15);
       ${SURF_GLSL}
+      // relief: slide p (metres) along the eye ray to where it meets the scanned stones; sh = the sun's shade among them
+      vec2 relief(int l, vec2 p, vec2 dx, vec2 dy, vec3 v, float H, int N, out float sh) {
+        float s = 1.0 / sSize[l], L = float(l); vec2 st = -v.xy / max(v.z, 0.22) * H / float(N); float hp = 0.0, dp = 0.0, d = 0.0, h = 0.0; vec2 q = p;
+        for (int i = 0; i <= N; i++) { h = 1.0 - textureGrad(tN, vec3(q * s, L), dx * s, dy * s).b; d = float(i) / float(N); if (d >= h) break; hp = h; dp = d; q += st; }
+        float a = hp - dp, b = d - h, t = a / max(a + b, 1e-4); if (d > 0.0) q -= st * (1.0 - t);
+        sh = 1.0; float h0 = 1.0 - textureGrad(tN, vec3(q * s, L), dx * s, dy * s).b; vec2 sl = uSunW.xy / max(uSunW.z, 0.3) * H / 5.0;
+        for (int i = 1; i <= 5; i++) { float r = h0 - float(i) / 5.0; if (r < 0.0) break; float hh = 1.0 - textureGrad(tN, vec3((q + sl * float(i)) * s, L), dx * s, dy * s).b; sh = min(sh, 1.0 - clamp((r - hh) * 3.0, 0.0, 1.0)); }
+        return q;
+      }
       float fbm3(vec2 p) { return nzNoise(p) * 0.55 + nzNoise(p * 2.3 + 7.0) * 0.3 + nzNoise(p * 5.1 + 3.0) * 0.15; }`)
       .replace('#include <color_fragment>', `
         vec2 w = vec2(vGp.x, -vGp.z), dx = dFdx(w), dy = dFdy(w);
@@ -124,17 +135,19 @@ function splatMaterial() {
         float road = 1.0 - smoothstep(1.6, 5.2, vPave.y + (n2 - 0.5) * 2.4);
         // how much of each: trampled earth on the road and in drifts, stony dirt elsewhere, turf, mud where damp, ash
         float wTurf = smoothstep(0.3, 0.72, vGrass + (n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.25), wMud = smoothstep(0.35, 0.8, vSoil.x + (n2 - 0.5) * 0.5) * (1.0 - 0.7 * wTurf), wBurn = smoothstep(0.3, 1.05, vSoil.y + (n2 - 0.5) * 1.1);
-        float wPack = clamp(road + smoothstep(0.45, 0.62, n1), 0.0, 1.0);
+        float wPack = clamp(road * (0.35 + 1.1 * n2) + smoothstep(0.42, 0.62, n1), 0.0, 1.0);
         float pM = vPave.x + uRoad * max(0.0, 1.0 - vPave.y / 3.8), wPave = smoothstep(0.32, 0.86, pM + (fbm3(w * 0.38 + 3.1) - 0.5) * 1.25 + (nzNoise(w * 1.9) - 0.5) * 0.3);
         vec4 W = vec4((1.0 - wPack), wPack, 0.0, 0.0);
         W *= 1.0 - wMud; W.z = wMud;
         Srf s0 = Srf(vec3(1.0), vec3(0.0, 0.0, 1.0), 0.5), s1 = s0, s2 = s0;
+        vec3 eye = normalize(cameraPosition - vGp); eye = vec3(eye.x, -eye.z, eye.y); float nearK = 1.0 - smoothstep(9.0, 20.0, ds), shd = 1.0; vec2 w0 = w;
+        if (nearK > 0.01) { float h0 = W.x > W.y ? sVar(${LAYER.stony}, w, dx, dy, k1).h : sVar(${LAYER.packed}, w, dx, dy, k2).h; w += eye.xy / max(eye.z, 0.3) * (h0 - 0.75) * 0.035 * nearK; }
         if (W.x > 0.01) s0 = sVar(${LAYER.stony}, w, dx, dy, k1);
         if (W.y > 0.01) s1 = sVar(${LAYER.packed}, w, dx, dy, k2);
-        if (W.z > 0.01) s2 = sVar(${LAYER.mud}, w, dx, dy, k1);
+        if (W.z > 0.01) { s2 = sVar(${LAYER.mud}, w * mix(1.0, 0.62, step(0.5, nzNoise(w * 0.13 + 70.0))), dx, dy, nzNoise(w * 0.55)); s2.n.xy *= 0.75 - 0.45 * smoothstep(6.0, 30.0, ds); }
         vec3 H = vec3(s0.h, s1.h * 0.7 + 0.1, s2.h * 0.8), Q = W.xyz * (0.25 + H); float top = max(Q.x, max(Q.y, Q.z)); Q = max(Q - top + 0.16, 0.0); Q /= Q.x + Q.y + Q.z;
-        float tone = 0.72 + 0.56 * n1;
-        vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z; vec3 tn = s0.n * Q.x + s1.n * Q.y + s2.n * Q.z; float hh = dot(H, Q);
+        float tone = (0.68 + 0.6 * n1) * (0.88 + 0.24 * nzNoise(w * 0.9 + 80.0));
+        vec3 alb = (s0.a * c_stony * Q.x + s1.a * c_packed * Q.y) * tone + s2.a * c_mud * Q.z * (0.7 + 0.6 * n1); vec3 tn = s0.n * Q.x + s1.n * Q.y + s2.n * Q.z; float hh = dot(H, Q);
         gR = 0.9 * Q.x + 0.94 * Q.y + 0.7 * Q.z;
         // a dirt road: twin ruts pressed by the carts, a crown of loose stones between them, scuffed verges
         float rut = (1.0 - smoothstep(0.06, 0.34, abs(vPave.y - 0.95 + (n2 - 0.5) * 0.7))) * smoothstep(0.25, 0.5, nzNoise(w * 0.11 + 5.0)) * (uRoad > 0.0 ? 0.0 : 1.0); alb *= 1.0 - 0.17 * rut * (0.4 + 1.2 * n2); hh -= 0.3 * rut;
@@ -144,20 +157,25 @@ function splatMaterial() {
           vec3 gc = mix(vec3(dot(g.a, L3)), g.a, 0.55) * c_turf * 0.8 * mix(vec3(0.78, 0.9, 0.72), vec3(1.3, 1.15, 0.8), smoothstep(0.3, 0.75, n3 * 0.6 + n2 * 0.4));
           alb = mix(alb, gc, q); tn = mix(tn, g.n, q); gR = mix(gR, 0.92, q); hh = mix(hh, g.h, q);
         }
+        // dead leaves blown together at the edge of the green and under the trees
+        float wLit = smoothstep(0.5, 0.78, vGrass * 0.55 + (n1 - 0.5) * 0.9 + (n2 - 0.5) * 0.6 + 0.3 * wTurf) * (1.0 - wMud) * (1.0 - wBurn);
+        if (wLit > 0.01) { Srf l = sVar(${LAYER.litter}, w, dx, dy, k2); float q = smoothstep(0.35, 0.75, wLit * 0.8 + (l.h - 0.5) * 0.7); alb = mix(alb, mix(vec3(dot(l.a, L3)), l.a, 0.8) * vec3(0.115, 0.082, 0.045), q * 0.85); tn = mix(tn, l.n, q); gR = mix(gR, 0.85, q); hh = mix(hh, l.h, q); }
         // flagstones: whole stones show through the sand along a broken edge, joints filled with earth and a little moss
         if (wPave > 0.01) {
-          Srf p = sUv(${LAYER.pave}, w, dx, dy); float q = smoothstep(0.42, 0.62, wPave * 1.15 + (p.h - 0.55) * 0.75 - (n2 - 0.5) * 0.3);
+          vec2 wp = w0; if (nearK > 0.01) wp = relief(${LAYER.pave}, w0, dx * 1.7, dy * 1.7, eye, 0.058 * nearK, ds < 7.0 ? 14 : 8, shd);
+          Srf p = sUv(${LAYER.pave}, wp, dx, dy); float q = smoothstep(0.42, 0.62, wPave * 1.15 + (p.h - 0.55) * 0.75 - (n2 - 0.5) * 0.3);
           vec3 st = mix(vec3(dot(p.a, L3)), p.a, 0.7) * c_pave * (0.7 + 0.5 * n1) * mix(vec3(1.0), c_packed * 2.2, 0.35 * n2);
-          st = mix(alb * 0.55, st, smoothstep(0.22, 0.5, p.h)); st *= 1.0 - 0.22 * (1.0 - smoothstep(0.1, 0.45, abs(vPave.y - 1.0)));   // cart ruts
+          st *= 0.84 + 0.34 * nzNoise(wp * 1.6 + 11.0); shd = mix(1.0, mix(0.5, 1.0, shd), nearK);
+          st = mix(alb * 0.55, st, smoothstep(0.22, 0.5, p.h)) * shd; st *= 1.0 - 0.22 * (1.0 - smoothstep(0.1, 0.45, abs(vPave.y - 1.0)));   // cart ruts
           alb = mix(alb, st, q); tn = mix(tn, p.n, q); gR = mix(gR, 0.74, q); hh = mix(hh, p.h, q);
         }
         alb *= vColor.rgb;
         // rain and river: dark when damp, water standing in the hollows
-        float damp = clamp(max(uWet, vSoil.x * 0.8), 0.0, 1.0), pool = uPud * 0.62 + damp * 0.2 + (fbm3(w * 0.21 + 60.0) - 0.5) * 1.1 + (0.5 - hh) * 0.35 - 0.18 * wTurf - 0.55 * (1.0 - vGn.y) * 6.0;
-        float pud = smoothstep(0.46, 0.56, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
-        alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.55, max(damp * 0.6, rim * 0.8));
-        alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, pud); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
-        tn.xy *= mix(1.0, 0.4, smoothstep(9.0, 45.0, ds));
+        float damp = clamp(max(uWet, vSoil.x * 0.8), 0.0, 1.0), pool = uPud * 0.62 + damp * 0.2 + (fbm3(w * 0.21 + 60.0) - 0.5) * 1.1 + (0.5 - hh) * 0.16 - 0.18 * wTurf - 0.55 * (1.0 - vGn.y) * 6.0;
+        float pud = smoothstep(0.47, 0.53, pool) * smoothstep(0.02, 0.1, uPud), rim = smoothstep(0.3, 0.52, pool) * smoothstep(0.02, 0.1, uPud);
+        alb *= mix(1.0, 0.52, max(damp * 0.75, rim)); gR = mix(gR, 0.62, max(damp * 0.6, rim * 0.6));
+        alb = mix(alb, alb * 0.45, pud); gR = mix(gR, 0.05, step(0.5, pud)); gMir = pud; tn = mix(tn, vec3(0.0, 0.0, 1.0), pud);
+        tn.xy *= mix(1.3, 0.45, smoothstep(9.0, 45.0, ds));
         gCav = mix(0.5 + 0.5 * smoothstep(0.0, 0.45, hh), 1.0, pud);
         gNrm = normalize(vec3(vGn.x * (1.0 - pud) + tn.x, vGn.y * max(tn.z, 0.3), vGn.z * (1.0 - pud) - tn.y));
         diffuseColor.rgb = alb;`)
@@ -272,6 +290,10 @@ function greens(root) {
     else if (d > 0.4 && e < 0.09) bushes.weed.push([px, y - 0.03, pz, r.range(0.3, 0.6), r.range(0, 6.28), new THREE.Color(t, t, t * 0.85)]);
     else if (d > 0.3 && tall > 0.15 && e < 0.105) bushes.bush.push([px, y - 0.03, pz, r.range(0.5, 1), r.range(0, 6.28), new THREE.Color(t, t, t * 0.9)]);
   }
+  for (const [ax, az, bx, bz, h, w] of FIELDS.dikes) {                            // the dikes between the paddies: trodden crowns, shaggy shoulders
+    const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    for (let d = 0.2; d < L; d += 0.22) { const s = r.next() < 0.5 ? -1 : 1, o = s * (w * 0.5 + r.range(-0.04, 0.2)), x = ax + ux * d + uz * o, z = az + uz * d - ux * o, q = r.next(), v = r.range(0.85, 1.12); if (q > 0.45 + 0.5 * noise2(x * 0.4, z * 0.4, 29)) continue; blades.push([x, ground(x, z) + h * 0.72 - 0.02, z, r.range(0.28, 0.55), r.range(0.14, 0.36), r.range(0, 6.28), q < 0.16 ? 1 : q < 0.3 ? 0 : 3, new THREE.Color(v, v, v * 0.94)]); }
+  }
   meadow(root, blades, turfHex());
   for (const [k, l] of Object.entries(bushes)) { const s = shrubGeometry(k); scatter(root, 'shrubs', [s, s], l, { hide: k === 'shrub' ? 90 : 55, cast: k === 'shrub' }); }
 }
@@ -298,6 +320,10 @@ function boulders(root) {
       const x = cx + r.range(-sp, sp), z = cz + r.range(-sp, sp), s = r.range(0.03, 0.09) * (i ? 1 : 1.7);
       small[r.int(0, 2)].push([x, ground(x, z) + s * 0.1, z, [s * r.range(0.8, 1.4), s * r.range(0.6, 1), s], r.range(0, 6.28), tone(), 0.4]);
     }
+  }
+  for (let k = 0; k < 2600; k++) {                                               // grit and pebbles trodden into the road itself
+    const x = r.range(ax0, ax1), z = r.range(az0, az1); if (G.in[node(x, z)] < 0.3 || roadD(x, z) > 7 || waterD(x, z) < HW + 1.5) continue;
+    const s = r.range(0.012, 0.04); small[r.int(0, 2)].push([x, ground(x, z), z, [s * r.range(0.8, 1.4), s * 0.7, s], r.range(0, 6.28), tone(), 0.4]);
   }
   small.forEach((l, k) => scatter(root, 'rubble', [rockGeometry(k * 3 + 6, MAT.rock), null], l, { hide: 46, cast: false }));
 }
@@ -378,12 +404,12 @@ function ringNoise(n, seed) {
 function mountains() {
   const MX = (G.x0 + G.x1) / 2, MZ = (G.z0 + G.z1) / 2, { peakA: PEAK_A = 0, peak = 0 } = T.mountains || {};
   const layers = [
-    { r: 330, lo: 8, hi: 40, col: 0x474a5c, haze: 0.3, seed: 3, peak },
-    { r: 480, lo: 16, hi: 64, col: 0x53576e, haze: 0.44, seed: 7, peak: 0 },
-    { r: 680, lo: 30, hi: 112, col: 0x646b8a, haze: 0.58, seed: 13, peak: 0 },
+    { r: 330, lo: 8, hi: 46, col: 0x3c4a3a, haze: 0.24, seed: 3, peak },
+    { r: 480, lo: 16, hi: 64, col: 0x47564f, haze: 0.42, seed: 7, peak: 0 },
+    { r: 680, lo: 30, hi: 112, col: 0x5a687a, haze: 0.6, seed: 13, peak: 0 },
   ];
   const pos = [], cols = [], ix = [];
-  const A = 420, L = new THREE.Vector3(SUN_DIR.x, 0.6, SUN_DIR.z).normalize();   // the low sun: north faces backlit
+  const L = new THREE.Vector3(SUN_DIR.x, 0.6, SUN_DIR.z).normalize();   // the low sun: north faces backlit
   const tmpC = new THREE.Color(), hz = new THREE.Color(), base = new THREE.Color(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
   for (const ly of layers) {
     const n1 = ringNoise(11, ly.seed), n2 = ringNoise(29, ly.seed + 1), n3 = ringNoise(83, ly.seed + 2), n4 = ringNoise(190, ly.seed + 3);
@@ -395,11 +421,11 @@ function mountains() {
     // radial profile rows: [radius offset, height fraction, jitter]
     const rows = [[-70, -0.1, 0], [-34, 0.42, 0.18], [0, 1, 0], [40, 0.66, 0.2], [110, 0.15, 0]];
     // a smooth sheet round the ring: height and radius eroded by noise (spurs and gullies), light and haze baked per vertex
-    const base0 = pos.length / 3, RW = 14, rowAt = (t) => { const f = t * (rows.length - 1), i = Math.min(rows.length - 2, Math.floor(f)), u = f - i; return [0, 1].map((q) => rows[i][q] * (1 - u) + rows[i + 1][q] * u); };
-    const vtx = (k, ri) => {
-      const a = ((k % A) / A) * Math.PI * 2, [dr, fh] = rowAt(ri / RW), q = noise3(Math.sin(a) * 26, ri * 0.55, Math.cos(a) * 26, ly.seed) - 0.5, q2 = noise3(Math.sin(a) * 70, ri * 1.1, Math.cos(a) * 70, ly.seed + 1) - 0.5;
+    const A = ly.r < 400 ? 1280 : 840, base0 = pos.length / 3, RW = 20, memo = [], rowAt = (t) => { const f = t * (rows.length - 1), i = Math.min(rows.length - 2, Math.floor(f)), u = f - i; return [0, 1].map((q) => rows[i][q] * (1 - u) + rows[i + 1][q] * u); };
+    const vtx = (k, ri) => (memo[(k % A) * (RW + 1) + ri] ||= at(k, ri)), at = (k, ri) => {
+      const a = ((k % A) / A) * Math.PI * 2, [dr, fh] = rowAt(ri / RW), q = noise3(Math.sin(a) * 26, ri * 0.4, Math.cos(a) * 26, ly.seed) - 0.5, q2 = noise3(Math.sin(a) * 70, ri * 0.8, Math.cos(a) * 70, ly.seed + 1) - 0.5, tree = (noise3(Math.sin(a) * ly.r * 0.3, ri * 2, Math.cos(a) * ly.r * 0.3, 5) - 0.4) * 3.4;
       const rr = ly.r + dr + q * 34 + q2 * 14, body = Math.sin(Math.PI * Math.min(1, Math.max(0, fh)));
-      return [MX + Math.sin(a) * rr, ridge(a) * fh + (q * 0.5 + q2 * 0.3) * ly.hi * 0.4 * body, MZ + Math.cos(a) * rr];
+      return [MX + Math.sin(a) * rr, ridge(a) * fh + (q * 0.62 + q2 * 0.42) * ly.hi * 0.5 * body + tree * Math.min(1, Math.max(0, fh) * 3), MZ + Math.cos(a) * rr];
     };
     base.set(ly.col);
     for (let k = 0; k <= A; k++) for (let ri = 0; ri <= RW; ri++) {
@@ -420,11 +446,17 @@ function mountains() {
   geo.setIndex(ix);
   geo.computeBoundingSphere();
   const mm = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });
-  mm.onBeforeCompile = (sh) => {                                              // forest crowns, clearings and gullies on the slopes
+  mm.onBeforeCompile = (sh) => {                                              // wooded slopes: gullies, spurs and tree crowns lit by the sun, softer in the farther haze
+    Object.assign(sh.uniforms, { tNoi: SURF.tNoi, uL: { value: L }, uMid: { value: new THREE.Vector2(MX, MZ) } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMp; ${NOISE_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 a = vec2(atan(vMp.x, vMp.z) * 90.0, vMp.y * 0.42); float n = dwNoise(a * 1.1) * 0.4 + dwNoise(a * 2.9 + 5.0) * 0.32 + dwNoise(a * 7.3) * 0.28, g = dwNoise(vec2(a.x * 0.35 + a.y * 0.12, a.y * 0.16));
-      diffuseColor.rgb *= 0.78 + 0.3 * n + 0.18 * g;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMp; uniform sampler2D tNoi; uniform vec3 uL; uniform vec2 uMid;
+      float mN(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return textureLod(tNoi, (i + f + 0.5) / 256.0, 0.0).r; }
+      float mH(vec2 p) { float g = mN(vec2(p.x * 0.045 + mN(p * 0.02) * 1.5, p.y * 0.012)); return -abs(g - 0.5) * 26.0 + mN(p * 0.13 + 5.0) * 3.4 + mN(p * 0.36 + 9.0) * 1.7 + mN(p * 0.8) * 0.7; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 rel = vMp.xz - uMid; float R = length(rel), an = atan(rel.x, rel.y); vec2 p = vec2(an * R, vMp.y * 1.35), e = vec2(1.1, 0.0);
+      float h0 = mH(p); vec2 g = vec2(mH(p + e.xy) - h0, mH(p + e.yx) - h0) / e.x; vec3 tn = vec3(cos(an), 0.0, -sin(an));
+      float sh = 0.72 + 0.5 * clamp(-g.x * dot(uL, tn) - g.y * 0.7, -1.0, 1.0) + 0.014 * h0 + 0.26 * mN(p * 0.55 + 3.0); float far = smoothstep(300.0, 700.0, R);
+      diffuseColor.rgb *= mix(vec3(1.0), sh * mix(vec3(0.86, 1.0, 0.78), vec3(1.12, 1.04, 0.86), mN(p * 0.07 + 30.0)), mix(0.95, 0.4, far));`);
   };
   const m = new THREE.Mesh(geo, mm);
   m.renderOrder = -0.5;
@@ -440,7 +472,8 @@ export function buildTerrain(root, def) {
   const [sx0, sz0, sx1, sz1] = sc.area || [G.x0, G.z0, G.x1, G.z1];
   for (let i = 0; i < (sc.n || 0); i++) scorch.push([r.range(sx0, sx1), r.range(sz0, sz1), r.range(0.5, 0.9)]);
   scorch.push(...(sc.spots || []));
-  clearFlora(); FIELDS.rects.length = FIELDS.water.length = 0;
+  { const d = new THREE.Vector3(...(def.light?.dir || [0.5, 0.58, 0.64])).normalize(); SUN3.set(d.x, -d.z, d.y); }
+  clearFlora(); FIELDS.rects.length = FIELDS.water.length = FIELDS.dikes.length = 0;
   root.add(groundMesh(scorch), cliffs(), mountains());
   forest(root); boulders(root);
 }

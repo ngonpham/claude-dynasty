@@ -107,15 +107,15 @@ export default {
     tint: { deep: 0x3a2412, shallow: 0x7a5232, sun: [1, 0.62, 0.32] } },
   // dusk up-river: the sun a low orange disc in the north-west over the water, the haze warm and smoky
   sky: {
-    photo: { img: 'tayphuliet', u: 0.6035, gain: 1.0, tint: 0xffe2c8, haze: 0.5 },
+    photo: { img: 'tayphuliet', u: 0.6035, gain: 1.0, tint: 0xf4e2d8, haze: 0.5 },
     sunElev: 0.045, sunAz: -0.38, sunCore: [4.6, 2.8, 1.3],
     haze: 0x8a6c64, hazeWarm: 0xd08040, glow: 0xf4a052, skyMid: 0x9a7068, skyTop: 0x3c3858,
     hznSun: 0xff8a2c, hznAway: 0xb07868, cloudRose: 0xc0704e, cloudShade: 0x4a3c48, cloudLit: 0xffb064,
     dust: [12, 44, 1.1, 0.06], dustLit: 0xc8864a, dustShade: 0x5a4a50, apCool: 0x7a6e8e,
   },
   fog: [36, 290],
-  post: { sat: 1.22, rays: 1.1, rayTint: [1.0, 0.62, 0.3], exposure: 1.4 },
-  light: { hemi: [0x9a8494, 0x6a5a40, 2.3], sun: [0xffc194, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], fire: 0xff7a30, fill: [-400, -390, 0.8] },
+  post: { sat: 1.22, rays: 1.1, rayTint: [1.0, 0.62, 0.3], exposure: 1.4, hazeMax: 0.16, hazeCool: [0.17, 0.15, 0.21], hazeWarm: [0.5, 0.3, 0.16], natural: { shadowTint: [0.86, 0.97, 1.2], sat: 0.98 } },
+  light: { hemi: [0x8a90b4, 0x5e5644, 3.4], sun: [0xffc194, 3.1], rim: [0xff9a62, 1.4], dir: [-0.4, 0.42, 0.81], keyK: 0.45, fire: 0xff7a30, fill: [-400, -390, 0.8] },
   castle: null,
   terrain: {
     soil: { packed: 0x7f7262, stony: 0x665a4c, turf: 0x57602e }, puddles: 0.1, wet: 0.12,

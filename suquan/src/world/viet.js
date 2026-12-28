@@ -41,13 +41,14 @@ export const lathe = (E, prof, seg = 20, k = () => 1) => E.sheet(seg, prof.lengt
  *  battered faces worn into slumps and gullies, a soft shoulder, turf on the crown (MAT.earth). lift raises the foot. */
 export function bank(k, [ax, az], [bx, bz], h, w0, w1, c = 0x8a6a48, { amp = 0.22, ends = true } = {}) {
   const Lg = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / Lg, uz = (bz - az) / Lg, nx = uz, nz = -ux, n = Math.max(2, Math.round(Lg / 0.8));
+  const low = h < 0.6 ? -50 : 0; if (low) FIELDS.dikes.push([ax, az, bx, bz, h, w1]);
   const prof = [[-1, -0.35], [-1, 0], [-0.96, 0.18], [-0.9, 0.4], [-0.84, 0.62], [-0.77, 0.82], [-0.7, 0.93], [-0.55, 0.995], [0, 1.03], [0.55, 0.995], [0.7, 0.93], [0.77, 0.82], [0.84, 0.62], [0.9, 0.4], [0.96, 0.18], [1, 0], [1, -0.35]];
   const e0 = (w1 / w0), half = (q, y) => (y <= 0 ? w0 / 2 : (w0 / 2) * (1 - (1 - e0) * Math.min(1, y))) * (Math.abs(q) > 0.69 ? 1 : Math.abs(q) / 0.7);
   k.props.push({ s: [1, 1, 1], p: [0, 0, 0], ...form(c, (E) => {
     E.sheet(prof.length - 1, n, (u, v, i, j) => {
       const [q, y] = prof[i], d = v * Lg, cx = ax + ux * d, cz = az + uz * d, gy = k.ground(cx, cz), sd = Math.sign(q), wn = noise3(cx * 0.45 + sd * 3, y * 2.1, cz * 0.45, 61) - 0.5, wf = noise3(cx * 1.5 + sd * 7, y * 5, cz * 1.5, 62) - 0.5;
       const cap = ends ? Math.min(1, Math.min(d, Lg - d) / 0.5 + 0.86) : 1, off = sd * (half(q, y) * cap + (wn * amp * 2 + wf * amp * 0.9) * (y > 0 && Math.abs(q) > 0.6 ? 1 : 0.2)), hh = h * (1 + (noise3(cx * 0.3, 1, cz * 0.3, 63) - 0.5) * 0.09);
-      return [cx + nx * off, gy + hh * y + (y > 0.9 ? wf * 0.14 : 0), cz + nz * off, 0, 0, (y < 0.2 ? 0.8 : 1) * (0.9 + 0.2 * noise3(cx * 0.2, y, cz * 0.2, 64))];
+      return [cx + nx * off, gy + hh * y + (y > 0.9 ? wf * 0.14 : 0), cz + nz * off, 0, low, (y < 0.2 ? 0.8 : 1) * (0.9 + 0.2 * noise3(cx * 0.2, y, cz * 0.2, 64))];
     }, -1);
     if (ends) for (const [d, s] of [[0, -1], [Lg, 1]]) E.sheet(prof.length - 1, 1, (u, v, i) => {              // closed ends
       const [q, y] = prof[i], cx = ax + ux * d, cz = az + uz * d, off = Math.sign(q) * half(q, y) * 0.86 * v; return [cx + nx * off, k.ground(cx, cz) + h * (v ? y : Math.min(0.5, y)), cz + nz * off, 0, 0, 0.9];
@@ -76,15 +77,21 @@ export function karst(k, x, z, { h = 30, r = 7, lean = 0 } = {}) {
   }
   // the tower itself: one eroded sheet through the tiers (fluted by noise, overhanging ledges, dark rain streaks)
   const lastR = ring.at(-1); ring.push([lastR[0], h, lastR[2], lastR[3] * 0.72], [lastR[0], h + 0.7, lastR[2], 0.01]);
-  props.push({ s: [1, 1, 1], p: [x0, gy, z0], ...form(0x9c978c, (E) => {
-    const o = x0 * 0.37 + z0 * 0.11, nv = tiers * 3 + 4;
-    E.sheet(20, nv, (uu, v) => {
+  const near = k.inAt(x0, z0) > -40, nu = near ? 44 : 28;
+  props.push({ s: [1, 1, 1], p: [x0, gy, z0], ...form(0xa09a8e, (E) => {
+    const o = x0 * 0.37 + z0 * 0.11, nv = Math.round(h / (near ? 0.62 : 1)) + 4, ledge = [];
+    E.sheet(nu, nv, (uu, v, iu, iv) => {
       const f = v * (ring.length - 1), i = Math.min(ring.length - 2, Math.floor(f)), t = f - i, a = uu * TAU, [ax, ay, az, ar] = ring[i], [bx, by, bz, br] = ring[i + 1], y = ay + (by - ay) * t;
-      const c = Math.cos(a), q = -Math.sin(a), flute = noise3(c * 2.4 + o, y * 0.07, q * 2.4 + 9, 21) - 0.5, crag = noise3(c * 5 + o, y * 0.33, q * 5 + 5, 22) - 0.5, shelf = noise3(c * 1.5 + o, y * 0.45, q * 1.5, 23) - 0.5;
-      const end = Math.min(1, (h + 0.7 - y) / 2), rr = (ar + (br - ar) * sm(0, 1, t)) * (1 + (0.55 * flute + 0.26 * crag + 0.24 * shelf) * end);
+      // joints split the tower into pillars, beds step it into ledges and overhangs, rain has fluted what is left
+      const c = Math.cos(a), q = -Math.sin(a), wx = noise3(c * 1.7 + o, y * 0.09, q * 1.7, 31) - 0.5, joint = Math.abs(noise3(c * 3.1 + o + wx * 2, y * 0.045, q * 3.1 + 4, 32) - 0.5) * 2, bedY = y * 0.3 + wx * 3.2 + noise3(c + o, 2, q, 33) * 2, bed = bedY - Math.floor(bedY), step = sm(0, 0.16, bed) * (1 - 0.75 * sm(0.3, 1, bed)), fine = noise3(c * 11 + o, y * 0.6, q * 11, 34) - 0.5, flute = noise3(c * 2.4 + o, y * 0.07, q * 2.4 + 9, 21) - 0.5, crag = noise3(c * 5 + o, y * 0.33, q * 5 + 5, 22) - 0.5, shelf = noise3(c * 1.5 + o, y * 0.45, q * 1.5, 23) - 0.5;
+      const end = Math.min(1, (h + 0.7 - y) / 2), rr = (ar + (br - ar) * sm(0, 1, t)) * (1 + (0.5 * flute + 0.2 * crag + 0.12 * shelf - 0.24 * (1 - sm(0, 0.3, joint)) + 0.11 * step + 0.045 * fine) * end);
+      if (bed < 0.22 && iu < nu && iv > 5 && end >= 1 && noise3(c * 2 + o, y * 0.3, q * 2, 35) > 0.52) ledge.push([ax + (bx - ax) * t + c * rr, y, az + (bz - az) * t + q * rr, c, q]);
       const streak = sm(0.56, 0.74, noise3(c * 6 + o, y * 0.05, q * 6 + 2, 24));
-      return [ax + (bx - ax) * t + c * rr, y, az + (bz - az) * t + q * rr, 0, 0, (0.95 + 0.35 * crag) * (1 - 0.45 * streak)];
+      return [ax + (bx - ax) * t + c * rr, y, az + (bz - az) * t + q * rr, 0, 0, (0.98 + 0.25 * crag) * (1 - 0.3 * streak) * (0.62 + 0.38 * sm(0, 0.3, joint)) * (0.8 + 0.2 * step)];
     });
+    // trees and creepers hold on the ledges and hang from them
+    const N = Math.min(ledge.length, Math.round(h * (near ? 0.9 : 0.5))); E.color(0x4c6a30);
+    for (let i = 0; i < N; i++) { const [px, py, pz, c, q] = ledge[Math.floor(E.rnd(i + 300) * ledge.length)], s = 0.7 + 1.3 * E.rnd(i + 500) ** 2; E.clump(px + c * s * 0.25, py + s * 0.2, pz + q * s * 0.25, s, s * (0.6 + 0.5 * E.rnd(i + 700)), s, s * 1.25, 4 + Math.round(s * 2), ['small', 'jaca', 'isle'][Math.floor(E.rnd(i + 900) * 2.99)]); }
   }, MAT.cliff) });
   // crown: a heap of shrubs
   const top = gy + h, cr = r * 0.5;
@@ -104,12 +111,12 @@ export function karstRange(k, list) {
 
 // ---------------------------------------------------------------- bamboo, reeds
 function culm(k, x, y, z, h, tx, tz) {
-  const { r: R, props } = k, col = R.chance(0.25) ? 0x8a9a3a : 0x5a7e34;
+  const { r: R, props } = k, col = R.chance(0.3) ? 0x8f8a4a : 0x66783c;
   const seg = 0.42, n = Math.ceil(h / seg), rings = 2;                       // one bent, jointed cane: a swollen node every 0.42 m
   props.push({ s: [0.1, h, 0.1], p: [x, y, z], ...form(shade(col, R.range(0.8, 1.15)), (E) => {
     const N = Math.min(n, 22), sg = h / N;
-    E.sheet(5, N * rings, (uu, v, i, j) => { const yy = v * h, u = v * v, a = uu * TAU, node = j % rings === 0, rr = (0.062 - 0.03 * v) * (node ? 1.22 : 1); return [tx * h * u + Math.cos(a) * rr, yy, tz * h * u - Math.sin(a) * rr, 0, 0, node ? 0.62 : 0.8 + 0.3 * v]; });
-  }) });
+    E.sheet(5, N * rings, (uu, v, i, j) => { const yy = v * h, u = v * v, a = uu * TAU, node = j % rings === 0, rr = (0.062 - 0.03 * v) * (node ? 1.22 : 1); return [tx * h * u + Math.cos(a) * rr, yy, tz * h * u - Math.sin(a) * rr, a * 0.055, yy, node ? 0.62 : 0.8 + 0.3 * v]; });
+  }, MAT.cane) });
   // leafy top: feathery sprays
   const tx1 = x + tx * h, tz1 = z + tz * h, ty = y + h;
   for (let q = 0; q < 4; q++) {
@@ -609,7 +616,7 @@ export function bambooScreen(k, pts, { gap = 2.2, h = 9 } = {}) {
 /** Cổng làng: two square brick piers with tiled caps, a timber beam with a name board and a curved tile roof over the
  *  w m opening (local x across the road). */
 export function villageGate(k, x, z, yaw = 0, w = 8) {
-  const gy = k.ground(x, z), L = k.local(x, gy, z, yaw), BR = 0x8a5a44, H = 4.6;
+  const gy = k.ground(x, z), L = k.local(x, gy, z, yaw), BR = 0x786052, H = 4.6;
   for (const sx of [-1, 1]) {
     const px = sx * (w / 2 + 0.6);
     L(px, H / 2, 0, [1.2, H, 1.2], { m: MAT.brick, c: shade(BR, 1.05) }); L(px, 0.25, 0, [1.5, 0.5, 1.5], 0x6a6058);

@@ -1,4 +1,4 @@
-// Scanned surfaces (Poly Haven, CC0; packed by tools/pbr_tex.py): eighteen materials in two texture arrays, so a shader
+// Scanned surfaces (Poly Haven, CC0; packed by tools/pbr_tex.py): twenty materials in two texture arrays, so a shader
 // reaches all of them through two samplers. tA = albedo (sRGB), tN = normal x, y (GL) + height. SURF_GLSL samples them with
 // analytic gradients; every sampler returns albedo divided by the layer's own mean, so callers tint it with their palette.
 import * as THREE from 'three';
@@ -10,6 +10,7 @@ export const LAYERS = {
   thatch: [0.9, [0.0725, 0.0657, 0.0563], 0.92], tile: [3.4, [0.085, 0.0281, 0.0103], 0.8], clay: [2.0, [0.1256, 0.0632, 0.0205], 0.96], cliff: [4.3, [0.3796, 0.2595, 0.1784], 0.84],
   rock: [1.8, [0.3701, 0.3138, 0.2523], 0.82], weave: [1.7, [0.2803, 0.1702, 0.0893], 0.7], poles: [2.0, [0.2148, 0.1366, 0.0815], 0.72], bark: [1.0, [0.0865, 0.0714, 0.0441], 0.92],
   brick: [2.0, [0.2328, 0.1962, 0.1594], 0.92], block: [1.9, [0.1841, 0.1716, 0.1482], 0.85],
+  karst: [8.1, [0.2675, 0.1851, 0.1157], 0.87], litter: [2.3, [0.0568, 0.0378, 0.0157], 0.79],
 };
 const NAMES = Object.keys(LAYERS), N = NAMES.length;
 /** Layer index by name. */

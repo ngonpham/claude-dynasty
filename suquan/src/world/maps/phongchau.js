@@ -113,7 +113,7 @@ export default {
   },
   fog: [26, 230],
   light: { hemi: [0x4e5f8e, 0x2a1e20, 1.9], sun: [0x9ab4e8, 1.25], rim: [0xa8bcf0, 1.1], dir: [-0.5, 0.75, -0.4], fire: 0xff9148, fill: [150, 182, 0.9] },
-  post: { exposure: 1.85, sat: 1.12, shadowTint: [0.7, 0.86, 1.35], highTint: [1.2, 0.96, 0.72], rays: 0.2, rayTint: [0.6, 0.7, 1.0],
+  post: { exposure: 1.85, local: 0.22, hazeMax: 0.2, natural: { sat: 0.9, tmMidOut: 0.12, shadowTint: [0.86, 0.97, 1.16] }, sat: 1.12, shadowTint: [0.7, 0.86, 1.35], highTint: [1.2, 0.96, 0.72], rays: 0.2, rayTint: [0.6, 0.7, 1.0],
     bloom: 0.9, bloomThreshold: 1.25, hazeCool: [0.05, 0.07, 0.13], hazeWarm: [0.2, 0.12, 0.08], sunGlow: [0.5, 0.6, 0.85] },
   castle: null,
   terrain: {
@@ -125,7 +125,7 @@ export default {
     rubble: [-60, -180, 60, 140],
     pines: [40, 228],
     mountains: { peakA: 0.04, peak: 72 },                                          // Nghĩa Lĩnh's shoulder behind the summit
-    cliff: { rock: 0x6e4430, dark: 0x3c2618, top: 0x36502a, moss: 0x2c4424, grassy: 0x3e5a2c },   // laterite under green hills
+    cliff: { rock: 0x6c5442, dark: 0x3c2e22, top: 0x36502a, moss: 0x2c4424, grassy: 0x3e5a2c },   // laterite under green hills
   },
   fires: [[-58, -126, 1.0], [56, -130, 1.1], [-40, -100, 0.9], [42, -24, 1.0]],    // burning skiffs and carts at the field edges
   // firelight: start braziers, the beached boats, the hamlet, the bamboo pass, both gates, bailey, court, stair, summit

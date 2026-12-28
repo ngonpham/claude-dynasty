@@ -150,8 +150,8 @@ export function boxesGeometry(boxes) {
       }
     } else if (form === 'rice') {                                                 // a row of standing blades along the long axis
       E.m = MAT.crop;
-      const H = Math.max(0.62, h * 2.6), N = Math.max(1, Math.round(hi / 0.85)), A = ax === 0 ? [1, 0] : [0, 1];
-      for (let i = 0; i < N; i++) { const p = ((i + 0.5) / N - 0.5) * hi, l = hi / N * 0.74, a = (i % 2 ? 0.62 : -0.62) + (E.rnd(i) - 0.5) * 0.6, c = Math.cos(a), s = Math.sin(a);
+      const H = Math.max(0.62, h * 2.6), N = Math.max(1, Math.round(hi / 0.62)), A = ax === 0 ? [1, 0] : [0, 1];
+      for (let i = 0; i < N; i++) { const p = ((i + 0.5) / N - 0.5) * hi, l = hi / N * 0.98, a = (i % 2 ? 0.5 : -0.5) + (E.rnd(i) - 0.5) * 1.3, c = Math.cos(a), s = Math.sin(a);
         E.card([A[0] * p, H * 0.42, A[1] * p], [(A[0] * c - A[1] * s) * l, 0, (A[1] * c + A[0] * s) * l], [0, H / 2, 0], [0, 1, 0], 0.9 + 0.25 * E.rnd(i + 3), E.rnd(i + 6) < 0.5 ? 0.002 : 0.498, E.rnd(i + 6) < 0.5 ? 0.498 : 0.002, 0.004, 0.49); }
     } else if (form === 'pole') E.pole(ax, hi / 2, (lo + md) / 4 * 1.08, (lo + md) / 4 * (hi > 3 && md > 0.25 ? 0.86 : 1), md > 0.45 ? 14 : md > 0.2 ? 9 : 6, md > 0.1);
     else E.block(w, h, d, lo >= 0.12 ? Math.min(0.09, lo * 0.16) : 0, bx.skip);
